@@ -402,8 +402,17 @@ def main():
     sch_path = args.sch
     if sched_rows is not None:
         sch, smiss = build_schedule(sched_rows)
+        ndays = len(sch) - 2
+        # 空表比缺表更危险：缺表会走本地兜底并告警，空表会静默把所有场次的主播抹平
+        if ndays == 0:
+            raise SystemExit(
+                "[FATAL] 飞书「天猫排班」sheet 存在，但没有任何日期行（只有表头或全空）。\n"
+                "  → 继续跑会让全部场次失去主播归属，主播页 / 班次页 / 话术归因集体归零，\n"
+                "    且页面不会报错，只表现为「数据莫名变空」，所以这里直接中断。\n"
+                "  → 请把排班填进该 sheet：列顺序 日期 | 早 | 中 | 晚，日期填真实日期。\n"
+                "  → 只想先跑通链路可加 --sch 用本地排班表兜底（仅本机调试）。")
         write_book(SCH_XLSX, [("Sheet1", None, sch)])
-        log("      排班 %d 天（丢弃无日期 %d 行）" % (len(sch) - 2, smiss))
+        log("      排班 %d 天（丢弃无日期 %d 行）" % (ndays, smiss))
         sch_path = SCH_XLSX
 
     log("[4/5] 跑既有口径 build_data.py")
