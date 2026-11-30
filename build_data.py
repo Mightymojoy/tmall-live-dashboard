@@ -320,7 +320,12 @@ def main():
             continue
         d = dstr(r[0])
         shift = (str(r[5]).strip() if r[5] else '')
-        anchor = sched.get((d, shift))
+        # 主播优先取场次行自带的「实际出镜人」（飞书链路第 28 列 = 源表 H 列）；
+        # 本地 27 列的 Excel 源没有这一列，自动回退到排班表，两条链路互不影响。
+        # 改用行级归属的原因：排班表一个格子只能填一个人，表达不了同日同班次换人，
+        # 也放不下「数字人」和历史离场主播（排班表只有当前在岗的 7 个人）。
+        an_row = str(r[27]).strip() if len(r) > 27 and r[27] else ''
+        anchor = an_row or sched.get((d, shift))
         if anchor:
             matched += 1
         elif sched_days and sched_days[0] <= d <= sched_days[-1] and shift != '数字人':

@@ -1,7 +1,7 @@
 {
   "status": "ok",
   "source": "飞书《天猫直播间数据源表》",
-  "syncedAt": "2026-11-30 17:18",
+  "syncedAt": "2026-11-30 18:19",
   "dataStart": "2025-01-02",
   "dataCutoff": "2026-11-29",
   "shopStart": "2025-01-01",
@@ -13,8 +13,8 @@
   "shiftFixed": 33,
   "schedFrom": "2026-10-01",
   "schedTo": "2026-11-30",
-  "updatedBy": "GitHub Actions",
-  "elapsedSec": 76.3,
+  "updatedBy": "本机验证",
+  "elapsedSec": 56.6,
   "note": "页面运行时读取本文件，用来显示数据截止时间与同步状态。",
   "warning": "有 8 行场次缺开播时间已丢弃"
 }

@@ -284,10 +284,10 @@
 
 <div class="foot">
   <span id="footMeta"></span>
-  <span>主播维度数据仅来自排班表覆盖期</span>
+  <span>主播归属取自场次表「主播」列（实际出镜人）</span>
 </div>
 
-<script src="data.js?v=edb9cfb1"></script>
+<script src="data.js?v=0f2ce040"></script>
 <script src="app.js"></script>
 <script src="sync.js?v=1"></script>
 <script>
@@ -512,8 +512,9 @@ function renderWarn() {
 
   const el = document.getElementById('warn');
   if (!withA) {
-    el.innerHTML = '<span>⚠</span><span>所选区间内没有主播排班数据。排班表仅覆盖 <b>' + D.meta.schedFrom + ' ~ '
-      + D.meta.schedTo + '</b>，请把日期范围调到该区间内，或补一份更早的排班表后重跑数据管线。</span>';
+    el.innerHTML = '<span>⚠</span><span>所选区间内的场次都没有主播归属。场次表「主播」列为空时会回退到排班表（覆盖 <b>'
+      + D.meta.schedFrom + ' ~ ' + D.meta.schedTo + '</b>），两边都取不到才会出现这种情况，'
+      + '请检查源表该区间的 H 列是否填了出镜人。</span>';
     el.style.display = 'flex';
     return;
   }
@@ -525,9 +526,10 @@ function renderWarn() {
     el.style.display = 'flex';
     return;
   }
-  el.innerHTML = '<span>ⓘ</span><span>主播身份来自排班表（覆盖 <b>' + D.meta.schedFrom + ' ~ ' + D.meta.schedTo
-    + '</b>）。本区间 <b>' + total + '</b> 场中 <b>' + withA + '</b> 场有主播（'
-    + fmt.pct(withA / (total || 1), 0) + '）；数字人班次无真人主播，不计入本页。'
+  el.innerHTML = '<span>ⓘ</span><span>主播归属取自场次表「主播」列（<b>实际出镜人</b>），排班表仅在场次缺记时兜底。'
+    + '本区间 <b>' + total + '</b> 场中 <b>' + withA + '</b> 场有主播（'
+    + fmt.pct(withA / (total || 1), 0) + '）。数字人播的场次单列为「数字人」，'
+    + '可像真人主播一样看产出与达成。'
     + (anyFilter ? '<b>当前已筛选，展示 ' + shown + ' 场。</b>' : '区间外的场次在主播维度上是空白，不是业绩为 0。')
     + '</span>';
 }
@@ -885,7 +887,9 @@ function renderScatter() {
 /* ---------------- 03b 矩阵 ---------------- */
 function renderMatrix() {
   const rows = byAnchor();
-  const used = SHIFTS.filter(s => s !== '数字人' && A().some(x => x.sh === s));
+  // 列随数据走：某班次在本区间有场次就出列。此前硬排除「数字人」，
+  // 是因为数字人没有归属主播；现在数字人本身就是一个主播，它的产出必须看得见
+  const used = SHIFTS.filter(s => A().some(x => x.sh === s));
   if (!rows.length) { document.getElementById('matrix').innerHTML = '<div class="empty">暂无数据</div>'; return; }
 
   const cell = new Map();
@@ -1023,10 +1027,13 @@ function renderInsight() {
   }
   document.getElementById('insight').innerHTML =
     '<h3>主播结论</h3><ol>' + li.map(x => '<li>' + x + '</li>').join('') + '</ol>'
-    + '<div class="src">主播归属来自排班表；数字人班次无主播；跨班次比较已完成时长归一。'
-    + '目标按「日 × 班次」整笔归给该场主播，与班次页的班次达成率同源。'
-    + '2026-10-20 中班与晚班为连播，场次表只有一条记录，成交与目标均按 50:50 拆给陈思颖、赵亚男，'
-    + '所以两人当天的达成率同为 80.4%。</div>';
+    + '<div class="src">主播归属取自场次表「主播」列（实际出镜人），按场次行计，'
+    + '所以同日同班次换人也能分开算；排班表只在场次缺记时兜底。'
+    + '数字人播的场次单列为「数字人」——它同样有目标（目标表「数字人」列），'
+    + '纳入后区间达成率的分子分母才完整。'
+    + '「真人（未记名）」是 2025-01~06 的 534 场：当时源表只记「真人」没记人名，'
+    + '如实单列，不做猜测性归属。双人搭档场记为「A+B」（如赵亚男+悦悦），业绩不拆。'
+    + '目标按「日 × 班次」整笔归给该场主播，与班次页的班次达成率同源。</div>';
 }
 
 onResize(() => { renderScatter(); });

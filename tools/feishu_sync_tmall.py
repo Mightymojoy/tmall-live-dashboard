@@ -27,6 +27,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -77,11 +78,13 @@ SESS_COLS = [
     "频道页曝光人数", "频道页曝光次数", "频道页点击人数", "频道页点击次数",
     "商品点击人数", "加购人数", "加购转化率", "成交人数", "成交件数",
     "退款人数", "退货率", "退款率",
+    "主播",            # 第 28 列：H 列原值归一后的人名，build_data.py 优先用它
 ]
 
 # 飞书「天猫实时数据源」列索引（0 基）。按列位取，不按名字——
 # 飞书表头带尾随空格（「频道页曝光人数 」），按名字匹配太脆。
 S_月份, S_日期, S_班次, S_场次信息, S_场次ID, S_开始时间 = 0, 1, 5, 9, 10, 11
+S_主播 = 7                     # H 列，实际出镜人（含「数字人」「真人」这类非人名）
 S_成交, S_退款, S_转化率, S_观看人数, S_观看次数, S_时长 = 12, 13, 14, 15, 16, 17
 S_人均时长, S_最高在线, S_新增粉丝 = 18, 19, 20
 S_曝光人数, S_曝光次数, S_点击人数, S_点击次数 = 21, 22, 23, 24
@@ -200,11 +203,35 @@ def guess_shift(dt, raw):
     return SHIFT_ALIAS.get(s, "")
 
 
+# H 列是运营手填的，同一件事有多种写法，不归一会把一个人拆成好几行
+AN_SPLIT = re.compile(r"[/／、,，&+＋]")
+AN_NONAME = {"真人": "真人（未记名）"}
+
+
+def norm_anchor(raw):
+    """归一 H 列主播：统一双人写法、抹掉空格、把无名记录标清楚
+
+    「真人」只出现在 2025-01~06（534 场 / 669 万），是当时还没记人名的占位，
+    不是某个人。如实保留成一个独立条目，不做猜测性归属，也不丢弃。
+    双人场（悦悦/赵亚男、赵亚男/悦悦…）统一成 A+B 且按字典序，否则同一对搭档
+    会因为填写顺序不同被算成两个组合。
+    """
+    s = str(raw or "").strip().replace(" ", "").replace("\u3000", "")
+    if not s or s in ("-", "--", "/"):
+        return ""
+    if s in AN_NONAME:
+        return AN_NONAME[s]
+    parts = [p for p in AN_SPLIT.split(s) if p and p not in AN_NONAME]
+    if len(parts) > 1:
+        return "+".join(sorted(set(parts)))
+    return parts[0] if parts else ""
+
+
 # ---------------------------------------------------------------- 各表还原
 def build_sessions(rows):
     """飞书 32 列 → 本地 27 列（顺序、含义都对齐 build_data.py 的取列位置）"""
     out = []
-    stat = {"no_time": 0, "shift_fixed": 0, "shift_blank": 0}
+    stat = {"no_time": 0, "shift_fixed": 0, "shift_blank": 0, "an_blank": 0}
     for row in rows:
         dt = ser2dt(cell(row, S_开始时间))
         if not isinstance(dt, datetime.datetime):
@@ -242,6 +269,9 @@ def build_sessions(rows):
         ):
             rec[dst] = num(cell(row, src))
         rec[26] = None      # 飞书没有「退款率」列；build_data.py 不读这一列，留空即可
+        rec[27] = norm_anchor(cell(row, S_主播))   # 空则 build_data 回退到排班表
+        if not rec[27]:
+            stat["an_blank"] += 1
         out.append(rec)
     out.sort(key=lambda r: (r[0], r[1]))
     return out, stat
@@ -370,8 +400,10 @@ def main():
 
     log("[3/5] 还原成同构表")
     sess, sstat = build_sessions(raw["sessions"])
-    log("      场次 %d 行（丢弃无日期 %d 行；班次按开播时间重算，修正手填错值 %d 行；仍为空 %d 行）"
-        % (len(sess), sstat["no_time"], sstat["shift_fixed"], sstat["shift_blank"]))
+    log("      场次 %d 行（丢弃无日期 %d 行；班次按开播时间重算，修正手填错值 %d 行；仍为空 %d 行；"
+        "主播取自 H 列，为空回退排班 %d 行）"
+        % (len(sess), sstat["no_time"], sstat["shift_fixed"], sstat["shift_blank"],
+           sstat["an_blank"]))
 
     orders = build_simple(raw["orders"], 17)
     rate = build_simple(raw["refundRate"], 10)
