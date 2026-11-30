@@ -418,8 +418,11 @@ def main():
     log("[4/5] 跑既有口径 build_data.py")
     t_build = time.time()
     # --no-split：飞书源里连播本就分场，SPLIT_RULES 是给本地合并版打的补丁，不能重复拆
+    # --src-name/--sch-name：页脚展示业务名而不是中间产物文件名（技术上_元数据不上页面）
     cmd = [sys.executable, BUILD, "--src", PULL_XLSX, "--sch", sch_path,
-           "--out", DATA_JSON, "--no-split"]
+           "--out", DATA_JSON, "--no-split",
+           "--src-name", "飞书《天猫直播间数据源表》",
+           "--sch-name", "飞书「天猫排班」"]
     p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     tail = (p.stdout or "").strip().splitlines()[-6:]
     for ln in tail:

@@ -289,6 +289,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--src', default=DEF_SRC)
     ap.add_argument('--sch', default=DEF_SCH)
+    # 页脚「数据源」显示名。飞书链路下源文件是中间产物（_feishu_pull.xlsx），
+    # 文件名属于技术元数据，不能直接摆给运营看，故由调用方传入业务名覆盖。
+    ap.add_argument('--src-name', default='', dest='src_name')
+    ap.add_argument('--sch-name', default='', dest='sch_name')
     ap.add_argument('--out', default=os.path.join(HERE, 'data.json'))
     ap.add_argument('--no-split', action='store_true',
                     help='源数据本身已按场次分开时停用连播拆分补丁（飞书源必须带）')
@@ -566,8 +570,8 @@ def main():
 
     meta = {
         'generated': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-        'src': os.path.basename(args.src),
-        'sch': os.path.basename(args.sch),
+        'src': args.src_name or os.path.basename(args.src),
+        'sch': args.sch_name or os.path.basename(args.sch),
         'sessions': len(sessions),
         'sessionsRaw': raw_count,
         'splitSessions': len(sessions) - raw_count,
