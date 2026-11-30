@@ -1,0 +1,12 @@
+# 飞书同步中间产物（每次拉取生成，不入库）
+_feishu_pull.xlsx
+_probe_report.md
+
+# 本地凭证，任何情况下都不要提交
+.env
+*.secret
+secrets.json
+
+# Python
+__pycache__/
+*.pyc
