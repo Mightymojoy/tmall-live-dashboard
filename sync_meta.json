@@ -1,0 +1,20 @@
+{
+  "status": "ok",
+  "source": "飞书《天猫直播间数据源表》",
+  "syncedAt": "2026-11-30 16:53",
+  "dataStart": "2025-01-02",
+  "dataCutoff": "2026-11-29",
+  "shopStart": "2025-01-01",
+  "shopCutoff": "2026-11-29",
+  "sessions": 2326,
+  "orders": 11312,
+  "refundGoodsRows": 52468,
+  "goodsCount": 123,
+  "shiftFixed": 33,
+  "schedFrom": "2026-10-01",
+  "schedTo": "2026-11-30",
+  "updatedBy": "本机测试",
+  "elapsedSec": 54.8,
+  "note": "页面运行时读取本文件，用来显示数据截止时间与同步状态。",
+  "warning": "本次排班取自本地文件，飞书里还没有「天猫排班」sheet；有 8 行场次缺开播时间已丢弃"
+}

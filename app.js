@@ -765,7 +765,39 @@ function stampHtml() {
     </button>`;
 }
 
+/* 同步用的浮层与提示条：只建一次，事件由 sync.js 绑定。
+   放在这里而不是各页面 HTML 里，是为了四个页面共用一份、不漏改。 */
+function ensureSyncUI() {
+  if (!document.getElementById('syncPanel')) {
+    const p = document.createElement('div');
+    p.id = 'syncPanel';
+    p.className = 'sync-panel';
+    p.innerHTML = `
+      <div class="sync-card" role="dialog" aria-modal="true" aria-label="配置 GitHub 令牌">
+        <h4>配置 GitHub 令牌</h4>
+        <p id="syncPanelMsg">填写一次即可，之后存在本机浏览器里，不会再问。</p>
+        <input id="syncTokenInput" type="password" placeholder="github_pat_..." autocomplete="off" spellcheck="false">
+        <div class="sync-ops">
+          <button type="button" class="primary" id="syncSave">保存并同步</button>
+          <button type="button" id="syncClear">清除令牌</button>
+          <button type="button" id="syncClose">取消</button>
+        </div>
+        <p class="sync-hint">在 GitHub → Settings → Developer settings → Personal access tokens 生成，
+          需给 tmall-live-dashboard 仓库 Actions 的 Read and write 权限。
+          令牌只存在这台电脑的浏览器里，不会上传到任何服务器。</p>
+      </div>`;
+    document.body.appendChild(p);
+  }
+  if (!document.getElementById('syncToast')) {
+    const t = document.createElement('div');
+    t.id = 'syncToast';
+    t.className = 'sync-toast';
+    document.body.appendChild(t);
+  }
+}
+
 function mountShell() {
+  ensureSyncUI();
   const cur = location.pathname.split('/').pop() || 'index.html';
 
   const top = document.getElementById('topbar');
@@ -780,7 +812,13 @@ function mountShell() {
       <nav class="nav">
         ${NAV.map(([h, t]) => `<a href="${h}" class="${h === cur ? 'on' : ''}">${t}</a>`).join('')}
       </nav>
-      ${stampHtml()}
+      <div class="top-act">
+        <button class="sync-btn" id="syncBtn" type="button"
+          title="从飞书重新拉数、重算并发布（约 1-2 分钟）">
+          <i class="sync-dot"></i><span class="sync-t">更新数据</span>
+        </button>
+        ${stampHtml()}
+      </div>
     </div>`;
     const st = document.getElementById('stamp');
     if (st) st.onclick = () => {

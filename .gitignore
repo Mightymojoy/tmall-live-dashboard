@@ -1,6 +1,8 @@
 # 飞书同步中间产物（每次拉取生成，不入库）
 _feishu_pull.xlsx
+_feishu_sched.xlsx
 _probe_report.md
+_tmp_*.py
 
 # 本地凭证，任何情况下都不要提交
 .env

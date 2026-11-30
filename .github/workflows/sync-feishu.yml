@@ -1,0 +1,74 @@
+name: sync-feishu
+
+# 天猫直播看板 · 飞书数据同步
+# 浏览器点「更新数据」→ 本工作流 → 读飞书《天猫直播间数据源表》
+# → 还原同构表 → 复用 build_data.py 既有口径 → 提交 data.json / data.js / sync_meta.json
+#
+# 为什么不在浏览器直连飞书：App Secret 不能下发到前端，否则拿到页面的人都能读全店经营数据。
+# 密钥只存在于 Actions Secrets（FEISHU_APP_ID / FEISHU_APP_SECRET）。
+#
+# 首次启用需要两步人工配置：
+#   1. 仓库 Settings → Secrets and variables → Actions → 新建 FEISHU_APP_ID / FEISHU_APP_SECRET
+#   2. 飞书文档里要有「天猫排班」sheet（日期 | 早 | 中 | 晚），否则脚本会明确报错退出
+
+on:
+  workflow_dispatch:
+  # 改同步脚本或口径时自跑一次，改完立刻看到真实结果，省掉「改完还要人点一下」的往返
+  push:
+    branches: [main]
+    paths:
+      - 'tools/feishu_sync_tmall.py'
+      - 'tools/feishu_probe_tmall.py'
+      - 'build_data.py'
+      - '.github/workflows/sync-feishu.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-feishu-tmall
+  # 同一时刻只该有一次同步；旧运行卡住时，新代码推上来立即顶替
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 检出 main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: 准备 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 安装依赖
+        run: pip install --quiet openpyxl
+
+      - name: 同步飞书数据
+        env:
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+          FEISHU_WIKI_TOKEN: ${{ secrets.FEISHU_WIKI_TOKEN }}
+          SYNC_ACTOR: GitHub Actions
+          PYTHONIOENCODING: utf-8
+        run: python tools/feishu_sync_tmall.py --sync
+
+      - name: 提交并推送
+        # 必须 always()：失败时 sync_meta.json 里的原因也要推上去，
+        # 页面才能直接显示为什么失败，不必让人去 Actions 翻日志。
+        if: always()
+        run: |
+          git config user.name "ito-sync-bot"
+          git config user.email "ito-sync-bot@users.noreply.github.com"
+          git add data.json data.js sync_meta.json index.html shift.html anchor.html quality.html
+          if git diff --cached --quiet; then
+            echo "数据无变化，不提交"
+            exit 0
+          fi
+          git commit -m "sync: 飞书天猫直播数据 $(TZ=Asia/Shanghai date +%Y-%m-%d\ %H:%M)"
+          git push origin HEAD:main

@@ -259,11 +259,39 @@ def load_schedule(path):
     return mapping
 
 
+def stamp_data_version(js_path):
+    """把 data.js 的内容指纹写进各页面引用，解决「点了更新还是旧数据」。
+
+    GitHub Pages 对静态资源有约 10 分钟缓存，只改内容、URL 不变时浏览器仍会
+    拿缓存。用内容哈希当查询串：数据真变了才改 HTML，没变则 HTML 一个字都不动，
+    不给仓库制造无意义 diff。
+    """
+    import hashlib
+    import re
+    with open(js_path, 'rb') as fp:
+        ver = hashlib.md5(fp.read()).hexdigest()[:8]
+    base = os.path.dirname(js_path)
+    for name in ('index.html', 'shift.html', 'anchor.html', 'quality.html'):
+        p = os.path.join(base, name)
+        if not os.path.exists(p):
+            continue
+        # newline='' 保留原换行符，避免整文件 diff
+        with open(p, encoding='utf-8', newline='') as fp:
+            s = fp.read()
+        s2 = re.sub(r'data\.js\?v=[0-9a-zA-Z]+', 'data.js?v=' + ver, s)
+        if s2 != s:
+            with open(p, 'w', encoding='utf-8', newline='') as fp:
+                fp.write(s2)
+    return ver
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--src', default=DEF_SRC)
     ap.add_argument('--sch', default=DEF_SCH)
     ap.add_argument('--out', default=os.path.join(HERE, 'data.json'))
+    ap.add_argument('--no-split', action='store_true',
+                    help='源数据本身已按场次分开时停用连播拆分补丁（飞书源必须带）')
     args = ap.parse_args()
 
     wb = openpyxl.load_workbook(args.src, data_only=True)
@@ -271,7 +299,11 @@ def main():
     sched_days = sorted({k[0] for k in sched})
     rhythm = load_rhythm(args.src)
     targets = load_targets(args.src)
-    targets = apply_target_splits(targets)
+    # SPLIT_RULES 是给「本地导出把连播两场并成一条」打的补丁。
+    # 飞书源里 2026-10-20 本来就是中班 4,345（陈思颖）与晚班 133.4 万（赵亚男）
+    # 两条独立记录，再拆一次会把正确数据拆错，所以飞书链路上必须 --no-split。
+    if not args.no_split:
+        targets = apply_target_splits(targets)
 
     # ---------- 场次主表 ----------
     rows = list(wb['直播单场数据源'].iter_rows(min_row=2, values_only=True))
@@ -331,8 +363,8 @@ def main():
     sessions.sort(key=lambda x: (x['d'], x['sh']))
     raw_count = len(sessions)
 
-    # 连播场次拆分（见文件头 SPLIT_RULES）
-    if SPLIT_RULES:
+    # 连播场次拆分（见文件头 SPLIT_RULES），飞书源已分开则跳过
+    if SPLIT_RULES and not args.no_split:
         sessions = apply_splits(sessions)
 
     # ---------- 店铺日级 ----------
@@ -590,6 +622,8 @@ def main():
         fp.write('window.__DATA__=')
         json.dump(out, fp, ensure_ascii=False, separators=(',', ':'))
         fp.write(';')
+
+    ver = stamp_data_version(js_out)
 
     size = os.path.getsize(args.out) / 1024
     print('=' * 54)
