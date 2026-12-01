@@ -178,8 +178,10 @@ async function loadData() {
    ============================================================ */
 const tgt = {
   /* 只认「数据截止日之前」的目标：表里还有 11-03 ~ 11-30 的计划目标，
-     但没有对应实际数据，混进来会把周/月达成率压成假的低值 */
-  known(d) { return d <= D.meta.dateTo; },
+     但没有对应实际数据，混进来会把周/月达成率压成假的低值。
+     被剔除的日子同样不算——分子（成交）已按排除集合扣掉，分母（目标）
+     若不扣，剔除日就变成「有目标、无成交」，达成率会被凭空压低。 */
+  known(d) { return d <= D.meta.dateTo && F.ex.indexOf(d) < 0; },
   at(d, sh) {
     const a = D.targets[d];
     if (!a) return null;
@@ -268,6 +270,10 @@ const F = {
   grain: 'day',
   /* 活动名候选多（32 个节奏），默认折叠，展开后换行铺开 */
   rnOpen: false,
+  /* 排除日期：区间内需要剔掉的个别天（补报、异常、场次缺失等）。
+     口径＝本期剔除后，环比/同比在「对应位置」（区间内第 n 天）同步剔除同一天，
+     两边日历跨度与结构一致，不会因为少一天而让环比虚低。 */
+  ex: [], exDays: 0, effDays: 0, exPrev: [], exYoy: [],
 };
 
 /* 五维度定义：与需求「总控 5 个板块」一一对应 */
@@ -314,9 +320,12 @@ function presetRange(k) {
   return [from < min ? min : from, max];
 }
 
-function aggGoods(from, to) {
+function aggGoods(from, to, exSet) {
   /* 直播归因窗口：明细只覆盖 liveMeta.from ~ liveMeta.to，取与当前筛选区间的交集。
-     三列（直播间金额 / 渗透率 / 直播间退货率）都只在这个窗口内有意义。 */
+     三列（直播间金额 / 渗透率 / 直播间退货率）都只在这个窗口内有意义。
+     exSet 里的日期整天不参与汇总（与场次、店铺日汇总走同一个排除集合，
+     否则会出现「场次少了这一天、商品矩阵却还含这一天」的自相矛盾）。 */
+  const ex = exSet || new Set();
   const lf = D.liveMeta && D.liveMeta.from ? D.liveMeta.from : '9999-12-31';
   const lt = D.liveMeta && D.liveMeta.to ? D.liveMeta.to : '0000-01-01';
   const wf = from > lf ? from : lf;
@@ -326,6 +335,7 @@ function aggGoods(from, to) {
   const m = new Map();      // 全区间：店铺口径
   const w = new Map();      // 归因窗口：渗透率分母（发货额）
   for (const r of D.goodsDaily) {
+    if (ex.has(r.d)) continue;
     const full = r.d >= from && r.d <= to;
     const win = hasLive && r.d >= wf && r.d <= wt;
     if (!full && !win) continue;
@@ -347,7 +357,7 @@ function aggGoods(from, to) {
   let ordPay = 0;
   if (hasLive) {
     for (const r of D.liveDaily) {
-      if (r.d < wf || r.d > wt) continue;
+      if (r.d < wf || r.d > wt || ex.has(r.d)) continue;
       const o = lm.get(r.gi);
       if (o) { o.pay += r.pay; o.rf += r.rf; o.rfRet += r.rfRet; }
       else lm.set(r.gi, { pay: r.pay, rf: r.rf, rfRet: r.rfRet });
@@ -498,6 +508,7 @@ function dimInvert(k) {
 
 function resetDims() {
   F.dims = { sh: null, an: null, rt: null, rn: null, mg: null };
+  F.ex = [];
   setRange(F.from, F.to, F.preset);
 }
 
@@ -506,6 +517,54 @@ function shiftYear(s, n) {
   const ny = y + n;
   const last = new Date(ny, m, 0).getDate();
   return ny + '-' + String(m).padStart(2, '0') + '-' + String(Math.min(d, last)).padStart(2, '0');
+}
+
+/* ---------------- 排除日期 ---------------- */
+/* 单日解析：2026-11-14 / 2026/11/14 / 2026.11.14 / 20261114 / 11-14（补当前区间年份） */
+function isoDay(y, m, d) {
+  if (!(y >= 1990 && y <= 2200) || !(m >= 1 && m <= 12) || !(d >= 1 && d <= 31)) return null;
+  const dt = new Date(y, m - 1, d);
+  /* 2 月 30 日这类会被 Date 自动进位，必须回读校验，否则会悄悄变成 3 月 2 日 */
+  if (dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+  return dU.iso(dt);
+}
+
+function parseDay(s, defYear) {
+  const t = String(s || '').trim();
+  if (!t) return null;
+  let m;
+  if ((m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/))) return isoDay(+m[1], +m[2], +m[3]);
+  if ((m = t.match(/^(\d{4})(\d{2})(\d{2})$/))) return isoDay(+m[1], +m[2], +m[3]);
+  if ((m = t.match(/^(\d{1,2})[-/.](\d{1,2})$/))) return isoDay(defYear, +m[1], +m[2]);
+  return null;
+}
+
+/* 一批文本 → { days, bad }：逗号 / 顿号 / 空格分隔，支持 a~b 展开 */
+function parseDayList(text, defYear) {
+  const days = [], bad = [];
+  for (const raw of String(text || '').split(/[,，、;；\s]+/)) {
+    const t = raw.trim();
+    if (!t) continue;
+    const seg = t.split(/[~～至]/).map(x => x.trim()).filter(Boolean);
+    if (seg.length > 2) { bad.push(t); continue; }
+    const a = parseDay(seg[0], defYear);
+    if (!a) { bad.push(t); continue; }
+    if (seg.length === 1) { days.push(a); continue; }
+    const b = parseDay(seg[1], defYear);
+    if (!b) { bad.push(t); continue; }
+    const lo = a <= b ? a : b, hi = a <= b ? b : a;
+    /* 手滑写成 2025~2026 会把两年都剔掉，超过 400 天直接拒 */
+    if (dU.diff(lo, hi) > 400) { bad.push(t); continue; }
+    for (let d = lo; d <= hi; d = dU.add(d, 1)) days.push(d);
+  }
+  return { days, bad };
+}
+
+/* 写回 F.ex 并重算：只保留数据范围内的日期，去重升序 */
+function applyEx(list) {
+  const keep = [...new Set((list || []).filter(d => d && d >= F.min && d <= F.max))].sort();
+  F.ex = keep;
+  setRange(F.from, F.to, F.preset);
 }
 
 function setRange(from, to, preset) {
@@ -520,23 +579,42 @@ function setRange(from, to, preset) {
   F.prevTo = dU.add(from, -1);
   F.prevFrom = dU.add(from, -F.days);
   if (F.prevFrom < min) F.prevFrom = min;
+  F.yoyFrom = shiftYear(from, -1);
+  F.yoyTo = shiftYear(to, -1);
+
+  /* ---- 排除日期 ----
+     三处同步剔除：本期剔除 d；环比期剔除「本期第 n 天」对应的 prevFrom+n-1；
+     同比期剔除 yoyFrom+n-1。这样两边日历跨度相同、剔的是同一位置，
+     环比/同比的差值只反映数字变化，不掺「少了一天」的量。
+     区间外的排除日不参与计算（换区间时会自动失效，但记录保留，方便换回原区间再用）。 */
+  const ex = new Set(), exPrev = new Set(), exYoy = new Set();
+  for (const d of F.ex) {
+    if (d < from || d > to) continue;
+    ex.add(d);
+    const idx = dU.diff(from, d) - 1;
+    exPrev.add(dU.add(F.prevFrom, idx));
+    exYoy.add(dU.add(F.yoyFrom, idx));
+  }
+  F.exDays = ex.size;
+  F.effDays = F.days - ex.size;
+  F.exPrev = [...exPrev].filter(d => d >= F.prevFrom && d <= F.prevTo);
+  F.exYoy = [...exYoy].filter(d => d >= F.yoyFrom && d <= F.yoyTo);
 
   /* 先按日期取全集，再按五个维度过滤；店铺侧数据没有维度字段，只按日期 */
-  F.sessionsBase = D.sessions.filter(s => s.d >= from && s.d <= to);
+  F.sessionsBase = D.sessions.filter(s => s.d >= from && s.d <= to && !ex.has(s.d));
   pruneRn();
   F.sessions = F.sessionsBase.filter(passDim);
   F.dimActive = F.sessions.length !== F.sessionsBase.length;
-  F.shop = D.shopAll.filter(x => x.d >= from && x.d <= to);
-  F.goods = aggGoods(from, to);
-  F.prevSessions = D.sessions.filter(s => s.d >= F.prevFrom && s.d <= F.prevTo).filter(passDim);
+  F.shop = D.shopAll.filter(x => x.d >= from && x.d <= to && !ex.has(x.d));
+  F.goods = aggGoods(from, to, ex);
+  F.prevSessions = D.sessions
+    .filter(s => s.d >= F.prevFrom && s.d <= F.prevTo && !exPrev.has(s.d)).filter(passDim);
 
   /* 同比：去年同一区间（2 月 29 日向前顺延到 2 月 28 日）
      去年同期必须完整落在数据起点之后，否则窗口会和本期重叠、或被截断，
      算出来的「同比」是两段时间拼出来的假数——宁可标不可用，也不给错数。 */
-  F.yoyFrom = shiftYear(from, -1);
-  F.yoyTo = shiftYear(to, -1);
   F.yoySessions = (F.yoyFrom >= F.min)
-    ? D.sessions.filter(s => s.d >= F.yoyFrom && s.d <= F.yoyTo).filter(passDim)
+    ? D.sessions.filter(s => s.d >= F.yoyFrom && s.d <= F.yoyTo && !exYoy.has(s.d)).filter(passDim)
     : [];
   F.hasYoy = F.yoySessions.length > 0;
 
@@ -567,6 +645,7 @@ function stateQuery() {
   p.set('f', F.from); p.set('t', F.to);
   if (F.grainPref !== 'auto') p.set('g', F.grainPref);
   if (F.cmp !== 'prev') p.set('c', F.cmp);
+  if (F.ex.length) p.set('x', F.ex.join(','));
   for (const k of ['sh', 'an', 'rt', 'rn', 'mg']) {
     if (F.dims[k]) p.set(k, [...F.dims[k]].join(','));
   }
@@ -586,9 +665,11 @@ function setCmp(c) {
 
 /* 总控条状态同步：日期、预设、粒度、对比、五维度高亮与计数 */
 function syncBar() {
+  /* 焦点在输入框时不回写：键入到一半被写成上一版区间，正是此前「手输日期跳回 2025」的另一半成因 */
   const a = document.getElementById('dFrom'), b = document.getElementById('dTo');
-  if (a) a.value = F.from;
-  if (b) b.value = F.to;
+  if (a && document.activeElement !== a) a.value = F.from;
+  if (b && document.activeElement !== b) b.value = F.to;
+  renderExChips();
 
   document.querySelectorAll('.chip[data-p]').forEach(c => {
     c.classList.toggle('on', c.dataset.p === F.preset);
@@ -621,17 +702,24 @@ function syncBar() {
         ? `${F.yoyFrom.slice(2)}~${F.yoyTo.slice(5)}`
         : (F.yoyFrom < F.min ? '不可用' : '不可用'))
       : (cmpOk ? `${F.prevFrom.slice(5)}~${F.prevTo.slice(5)}` : '不可用');
+    /* 剔除日必须写进说明：页面上少了几天，不标出来会被读成「数据缺失」 */
+    const exTip = F.exDays
+      ? `；本期已剔除 ${F.exDays} 天，对比期在对应位置同步剔除 ${F.exPrev.length} 天`
+      : '';
     const cmpWhy = F.cmp === 'yoy'
-      ? (F.hasYoy ? `去年同期 ${F.yoyFrom} → ${F.yoyTo}，共 ${F.yoySessions.length} 场`
+      ? (F.hasYoy ? `去年同期 ${F.yoyFrom} → ${F.yoyTo}，共 ${F.yoySessions.length} 场${exTip}`
         : (F.yoyFrom < F.min
           ? `去年同期 ${F.yoyFrom} 早于数据起点 ${F.min}，同比不成立，指标留空`
           : `去年同期 ${F.yoyFrom} → ${F.yoyTo} 无场次`))
-      : (cmpOk ? `对比期 ${F.prevFrom} → ${F.prevTo}，共 ${F.prevSessions.length} 场`
+      : (cmpOk ? `对比期 ${F.prevFrom} → ${F.prevTo}，共 ${F.prevSessions.length} 场${exTip}`
         : '区间已顶到数据起点，没有上一等长区间可对比');
 
-    /* 当前区间已在左侧两个日期框里显示，摘要不再重复，只留天数与场次 */
+    /* 当前区间已在左侧两个日期框里显示，摘要不再重复，只留有效天数与场次 */
     meta.innerHTML =
-      `<span class="fb-sum"><b>${F.days}</b> 天 · <b>${F.roll.n}</b> 场</span>`
+      `<span class="fb-sum"><b>${F.effDays}</b> 天 · <b>${F.roll.n}</b> 场</span>`
+      + (F.exDays
+        ? `<span class="fb-ex" title="已剔除 ${F.exDays} 天；环比/同比对比期在对应位置同步剔除">剔 ${F.exDays} 天</span>`
+        : '')
       + (F.dimActive
         ? `<span class="sp"></span><span class="fb-filtered">筛选后 <b>${F.sessions.length}</b> / ${F.sessionsBase.length}</span>`
         : '');
@@ -644,7 +732,7 @@ function syncBar() {
   }
 
   const reset = document.getElementById('fbReset');
-  if (reset) reset.style.visibility = (F.dimActive || F.grainPref !== 'auto' || F.cmp !== 'prev') ? 'visible' : 'hidden';
+  if (reset) reset.style.visibility = (F.dimActive || F.grainPref !== 'auto' || F.cmp !== 'prev' || F.ex.length) ? 'visible' : 'hidden';
 
   syncDdBtns();
 }
@@ -675,7 +763,8 @@ function syncDdBtns() {
   /* 时间不做金色高亮：区间本身就写在按钮上，且各页默认区间不同
      （总览 30 天、班次与主播 90 天），一亮就分不清「改过」还是「本来如此」；
      金色只留给真正被筛过的四个维度 */
-  set('ddTime', pT ? pT.t : `${F.from.slice(5)} ~ ${F.to.slice(5)}`, false);
+  set('ddTime', (pT ? pT.t : `${F.from.slice(5)} ~ ${F.to.slice(5)}`)
+    + (F.exDays ? ` 剔${F.exDays}天` : ''), false);
   set('ddSh', one('sh') || '全部', !!F.dims.sh);
   set('ddAn', one('an') || '全部', !!F.dims.an);
 
@@ -683,6 +772,64 @@ function syncDdBtns() {
   const act = [one('rt'), one('rn')].filter(Boolean).join(' · ');
   set('ddAct', act || '全部', !!(F.dims.rt || F.dims.rn));
   set('ddMg', one('mg') || '全部', !!F.dims.mg);
+}
+
+/* 已剔除日期的 chips：点一下取消该天，避免每次都要清空重来 */
+function renderExChips() {
+  const host = document.getElementById('exChips');
+  if (!host) return;
+  if (!F.ex.length) {
+    host.innerHTML = '<span class="ex-none">未剔除任何日期</span>';
+    return;
+  }
+  const inRange = F.ex.filter(d => d >= F.from && d <= F.to);
+  /* 换区间后排除了但不在窗口内的日期不参与计算，必须显式说明，
+     否则会出现「我剔过，怎么数字没变」的疑惑 */
+  const outside = F.ex.length - inRange.length;
+  host.innerHTML = inRange.map(d =>
+    `<button type="button" class="exchip" data-ex="${d}" title="点击取消剔除 ${d}">${d.slice(5).replace('-', '/')}<i>×</i></button>`
+  ).join('')
+    + (inRange.length ? `<span class="ex-note">${inRange.length} 天不参与统计</span>` : '')
+    + (outside ? `<span class="ex-note mute">另 ${outside} 天不在当前区间</span>` : '')
+    + `<button type="button" class="ex-clear" id="exClear">清空</button>`;
+}
+
+/* 日期框提交：Enter 或失焦才解析，中途不打断输入；非法值只标红，不回退到别的日期 */
+function commitDate(which) {
+  const id = which === 'from' ? 'dFrom' : 'dTo';
+  const el = document.getElementById(id);
+  if (!el) return;
+  const raw = el.value.trim();
+  const other = F[which === 'from' ? 'to' : 'from'] || F.max;
+  const v = parseDay(raw, Number(other.slice(0, 4)));
+  if (!v) {
+    el.classList.add('err');
+    el.title = raw
+      ? `识别不了「${raw}」。可写 2026-11-14 / 2026/11/14 / 11-14（按本年）`
+      : '日期不能为空';
+    return;
+  }
+  el.classList.remove('err');
+  if (v < F.min || v > F.max) {
+    /* 超范围是「钳到边界」而非「跳回某年」，必须写清楚是按边界处理的 */
+    el.value = v < F.min ? F.min : F.max;
+    el.title = `超出数据范围 ${F.min} ~ ${F.max}，已按最近的边界 ${el.value} 处理`;
+  } else {
+    el.value = v;
+    el.title = '';
+  }
+  /* 回车与失焦可能连着触发，同值重复提交会让四个页面各重绘两遍 */
+  if (el.value === (which === 'from' ? F.from : F.to)) return;
+  if (which === 'from') setRange(el.value, F.to, 'custom');
+  else setRange(F.from, el.value, 'custom');
+}
+
+/* 打开原生日历：可见框是文本框（可键入），日历挂在隐藏的 date 上 */
+function openPicker(pickId) {
+  const p = document.getElementById(pickId);
+  if (!p) return;
+  try { if (p.showPicker) { p.showPicker(); return; } } catch (e) { /* 非用户手势会抛错，退回 click */ }
+  p.focus(); p.click();
 }
 
 /* 一组维度 chips：候选值按场次数量排序，选中态高亮，点击切换 */
@@ -848,10 +995,36 @@ function mountShell() {
           <div class="dd-sec">
             <span class="dd-lb">精确区间</span>
             <div class="dr">
-              <input type="date" id="dFrom" aria-label="开始日期">
+              <span class="dwrap">
+                <input type="text" id="dFrom" class="dtxt" autocomplete="off" spellcheck="false"
+                  placeholder="YYYY-MM-DD" aria-label="开始日期">
+                <button type="button" class="dcal" data-pick="dFromPick" aria-label="打开日历选开始日期" title="打开日历">
+                  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="2.2" y="3.2" width="11.6" height="10.6" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.2 6.6h11.6M5.6 1.6v3M10.4 1.6v3" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+                </button>
+                <input type="date" id="dFromPick" class="dpick" tabindex="-1" aria-hidden="true">
+              </span>
               <span class="to">→</span>
-              <input type="date" id="dTo" aria-label="结束日期">
+              <span class="dwrap">
+                <input type="text" id="dTo" class="dtxt" autocomplete="off" spellcheck="false"
+                  placeholder="YYYY-MM-DD" aria-label="结束日期">
+                <button type="button" class="dcal" data-pick="dToPick" aria-label="打开日历选结束日期" title="打开日历">
+                  <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="2.2" y="3.2" width="11.6" height="10.6" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M2.2 6.6h11.6M5.6 1.6v3M10.4 1.6v3" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+                </button>
+                <input type="date" id="dToPick" class="dpick" tabindex="-1" aria-hidden="true">
+              </span>
             </div>
+            <div class="dd-hint">可直接键入 2026-11-14 / 2026/11/14 / 11-14，回车生效</div>
+          </div>
+          <div class="dd-sec">
+            <span class="dd-lb">排除日期</span>
+            <div class="ex-bar">
+              <input type="text" id="exIn" class="ex-in" autocomplete="off" spellcheck="false"
+                placeholder="如 2026-11-14 或 11-14，多个用逗号分隔" aria-label="要排除的日期">
+              <button type="button" class="ex-add" id="exAdd">剔除</button>
+            </div>
+            <div class="ex-chips" id="exChips"></div>
+            <div class="ex-msg" id="exMsg"></div>
+            <div class="dd-hint">本期剔除后，环比 / 同比在「对应位置」同步剔除同一天，两边等长可比</div>
           </div>
           <div class="dd-sec">
             <span class="dd-lb">趋势粒度</span>
@@ -974,11 +1147,83 @@ function mountShell() {
     const rs = document.getElementById('fbReset');
     if (rs) rs.onclick = () => { F.grainPref = 'auto'; F.cmp = 'prev'; resetDims(); };
 
-    const a = document.getElementById('dFrom'), b = document.getElementById('dTo');
-    a.max = F.max; b.max = F.max; a.min = F.min; b.min = F.min;
-    a.onchange = () => setRange(a.value, F.to, 'custom');
-    b.onchange = () => setRange(F.from, b.value, 'custom');
+    /* ---- 精确区间：文本框可键入，中途不提交；回车/失焦才解析 ---- */
+    [['dFrom', 'from'], ['dTo', 'to']].forEach(([id, which]) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.oninput = () => { el.classList.remove('err'); el.title = ''; };
+      el.onkeydown = e => {
+        /* 回车直接提交，不依赖 blur：元素若未真正获得焦点（如部分内嵌浏览器），
+           blur() 不会触发 onblur，输入就会被吞掉 */
+        if (e.key === 'Enter') { e.preventDefault(); commitDate(which); el.blur(); }
+        /* Esc 撤销未提交的输入，回到当前生效区间，而不是把输入留下 */
+        if (e.key === 'Escape') {
+          el.value = which === 'from' ? F.from : F.to;
+          el.classList.remove('err');
+          el.title = '';
+          el.blur();
+        }
+      };
+      el.onblur = () => commitDate(which);
+      el.onfocus = () => el.classList.remove('err');
+    });
+    /* 隐藏的 date 只负责弹日历，选完回填文本框再走同一条提交路径 */
+    [['dFromPick', 'from'], ['dToPick', 'to']].forEach(([id, which]) => {
+      const p = document.getElementById(id);
+      if (!p) return;
+      p.onchange = () => {
+        if (!p.value) return;
+        const t = document.getElementById(which === 'from' ? 'dFrom' : 'dTo');
+        t.value = p.value;
+        commitDate(which);
+      };
+    });
+    fb.querySelectorAll('.dcal').forEach(btn => {
+      btn.onclick = e => { e.stopPropagation(); openPicker(btn.dataset.pick); };
+    });
+
+    /* ---- 排除日期 ---- */
+    const exIn = document.getElementById('exIn');
+    const exGo = () => {
+      if (!exIn) return;
+      const txt = exIn.value.trim();
+      if (!txt) return;
+      const { days, bad } = parseDayList(txt, Number(F.to.slice(0, 4)));
+      const inRange = days.filter(d => d >= F.min && d <= F.max);
+      const outside = days.length - inRange.length;
+      exIn.value = '';
+      exIn.classList.remove('err');
+      if (inRange.length) applyEx([...F.ex, ...inRange]);
+      const msgs = [];
+      if (bad.length) msgs.push(`无法识别「${bad.join('、')}」`);
+      if (outside) msgs.push(`${outside} 天不在数据范围 ${F.min} ~ ${F.max} 内，已忽略`);
+      exIn.title = msgs.join('；');
+      showExMsg(msgs.join('；'));
+      if (msgs.length) exIn.classList.add('err');
+    };
+    if (exIn) {
+      exIn.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); exGo(); } };
+      exIn.oninput = () => { exIn.classList.remove('err'); exIn.title = ''; showExMsg(''); };
+    }
+    const exAdd = document.getElementById('exAdd');
+    if (exAdd) exAdd.onclick = e => { e.stopPropagation(); exGo(); };
+    const exChips = document.getElementById('exChips');
+    if (exChips) exChips.onclick = e => {
+      if (e.target.closest('#exClear')) { applyEx([]); showExMsg(''); return; }
+      const b = e.target.closest('[data-ex]');
+      if (!b) return;
+      applyEx(F.ex.filter(d => d !== b.dataset.ex));
+      showExMsg('');
+    };
   }
+}
+
+/* 面板内的即时反馈：title 看不到，短提示放在输入框下面 */
+function showExMsg(t) {
+  const el = document.getElementById('exMsg');
+  if (!el) return;
+  el.textContent = t || '';
+  el.classList.toggle('on', !!t);
 }
 
 function initFilter(def = '30') {
@@ -994,6 +1239,13 @@ function initFilter(def = '30') {
   if (g && GRAINS.some(x => x.k === g)) F.grainPref = g;
   const c = u.get('c');
   if (c === 'yoy') F.cmp = c;
+  /* 分享链接要能复现「剔掉某一天」的口径，否则别人打开看到的是没剔过的数 */
+  const x = u.get('x');
+  if (x) {
+    const keep = x.split(',').map(s => s.trim())
+      .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= F.min && d <= F.max);
+    if (keep.length) F.ex = [...new Set(keep)].sort();
+  }
   for (const k of ['sh', 'an', 'rt', 'rn', 'mg']) {
     const raw = u.get(k);
     if (!raw) continue;

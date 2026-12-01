@@ -244,6 +244,72 @@ a { color: inherit; }
 }
 .dr input[type="date"]:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 2px rgba(201,169,98,.16); }
 .dr .to { color: var(--ink-4); font-size: 11px; }
+
+/* ---- 精确区间：文本框可键入 ----
+   原生 type=date 在年份段未输满或键入值被判非法时 value 直接返回空串，
+   任何 change 处理都会把它钳回 min（2025-01-02），表现为「手输日期跳回 2025 年」。
+   故可见控件改文本框，日历挂到隐藏的 date 上、用 showPicker 唤起。 */
+.dwrap { position: relative; display: inline-flex; align-items: center; }
+.dtxt {
+  font-family: inherit; font-size: 12px; color: var(--ink);
+  border: 1px solid var(--line); background: #fff; border-radius: 3px;
+  padding: 4px 26px 4px 7px; width: 108px; height: 28px;
+  font-variant-numeric: tabular-nums;
+}
+.dtxt::placeholder { color: var(--ink-4); letter-spacing: .03em; }
+.dtxt:hover { border-color: var(--line); }
+.dtxt:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 2px rgba(201,169,98,.16); }
+.dtxt.err { border-color: #b3352c; background: #fdf6f5; }
+.dcal {
+  position: absolute; right: 1px; top: 1px; width: 23px; height: 26px;
+  display: grid; place-items: center; border: none; background: none;
+  color: var(--ink-4); cursor: pointer; padding: 0; border-radius: 2px;
+}
+.dcal:hover { color: var(--gold-d); background: var(--gold-bg); }
+.dpick { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.dd-hint { font-size: 10.5px; color: var(--ink-4); margin-top: 6px; line-height: 1.55; }
+
+/* ---- 排除日期 ---- */
+.ex-bar { display: flex; align-items: center; gap: 6px; }
+.ex-in {
+  font-family: inherit; font-size: 12px; color: var(--ink);
+  border: 1px solid var(--line); background: #fff; border-radius: 3px;
+  padding: 4px 7px; height: 28px; flex: 1 1 auto; min-width: 0;
+}
+.ex-in::placeholder { color: var(--ink-4); }
+.ex-in:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 2px rgba(201,169,98,.16); }
+.ex-in.err { border-color: #b3352c; }
+.ex-add {
+  flex: 0 0 auto; font-family: inherit; font-size: 11.5px; color: var(--ink);
+  border: 1px solid var(--line); background: #fff; border-radius: 3px;
+  height: 28px; padding: 0 10px; cursor: pointer;
+}
+.ex-add:hover { border-color: var(--gold); color: var(--gold-d); background: var(--gold-bg); }
+.ex-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 8px; }
+.ex-none { font-size: 11px; color: var(--ink-4); }
+.exchip {
+  display: inline-flex; align-items: center; font-family: inherit;
+  font-size: 11px; color: var(--ink-2); background: var(--bg);
+  border: 1px solid var(--line-2); border-radius: 2px; padding: 2px 6px;
+  cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.exchip:hover { border-color: #b3352c; color: #b3352c; background: #fdf6f5; }
+.exchip i { font-style: normal; margin-left: 4px; opacity: .5; }
+.exchip:hover i { opacity: 1; }
+.ex-note { font-size: 10.5px; color: var(--gold-d); }
+.ex-note.mute { color: var(--ink-4); }
+.ex-clear {
+  font-family: inherit; font-size: 10.5px; color: var(--ink-3);
+  background: none; border: none; padding: 0; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.ex-clear:hover { color: #b3352c; }
+.ex-msg { display: none; font-size: 10.5px; color: #b3352c; margin-top: 6px; line-height: 1.55; }
+.ex-msg.on { display: block; }
+.fb-ex {
+  font-size: 10px; color: var(--gold-d); background: var(--gold-bg);
+  border: 1px solid var(--gold-l); border-radius: 2px; padding: 1px 5px; cursor: help;
+}
 .fbar-meta { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--ink-3); white-space: nowrap; }
 .fbar-meta b { color: var(--ink); font-weight: 600; }
 .fbar-meta .sp { width: 1px; height: 13px; background: var(--line); }
