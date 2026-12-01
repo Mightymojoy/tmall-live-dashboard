@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>班次分析 · ITO 天猫直播</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%2317161a'/><rect x='12' y='12' width='8' height='8' fill='%23c9a962'/></svg>">
-<link rel="stylesheet" href="shared.css?v=214d77ba">
+<link rel="stylesheet" href="shared.css?v=712f62b1">
 <style>
 .sc { padding: 16px 16px 14px; }
 .sc .card-hd { margin-bottom: 6px; }
@@ -113,7 +113,7 @@
 </div>
 
 <script src="data.js?v=05d2c34b"></script>
-<script src="app.js?v=eaf39d1c"></script>
+<script src="app.js?v=60460ca6"></script>
 <script src="sync.js?v=1"></script>
 <script>
 (async function () {
@@ -164,13 +164,16 @@ function renderCards() {
     const r = calc.rollup(m.get(s));
     const prev = F.prevSessions.filter(x => x.sh === s);
     const p = calc.rollup(prev);
+    /* 同比样本与本班次的结构可能差很多，卡片右上只留一个数，
+       由顶部口径决定它是跟环比期比还是跟去年同期比，标签写在数字前面 */
+    const y = calc.rollup(F.yoySessions.filter(x => x.sh === s));
     const [n, u] = fmt.mpart(r.hvGmv);
     const T = tgt.sum(F.from, F.to, s);
     const rate = tgt.rate(goalActual(s), T.sum);
     return '<div class="card sc" style="border-top:2px solid ' + SC[s] + '">'
       + '<div class="card-hd"><h3><span class="dot" style="background:' + SC[s] + '"></span>' + s + '</h3>'
       + '<span>' + fmt.pct(r.gmv / total, 0) + ' 占比</span>'
-      + '<div class="r">' + deltaHtml(r.hvGmv, p.hvGmv) + '</div></div>'
+      + '<div class="r">' + deltaCmp(r.hvGmv, p.hvGmv, y.hvGmv, { nPrev: p.n, nYoy: y.n }) + '</div></div>'
       + '<div class="kpi-v num">' + n + '<small>' + (u || '') + '元/h</small></div>'
       + '<div class="kpi-s">' + r.n + ' 场 · 场均 ' + fmt.money(r.perSess) + '元</div>'
       + '<div class="sc-ft">平均 ' + fmt.dec1(r.durPer) + ' h/场 · 时均 UV ' + fmt.int(r.hUv) + '<br>'
@@ -418,14 +421,21 @@ function renderTable() {
   const cur = shiftGroups();
   document.getElementById('tblSub').textContent = F.from + ' ~ ' + F.to;
   const mapPrev = calc.group(F.prevSessions, s => s.sh);
+  /* 明细的对比列只有一列，必须跟顶部口径走，否则列头写「环比」而顶部选了同比，
+     两个说法打架；列头带上对比区间，鼠标悬停能核对 */
+  const isYoy = F.cmp === 'yoy';
+  const mapYoy = calc.group(F.yoySessions, s => s.sh);
+  const cmpName = 'GMV' + (isYoy ? '同比' : '环比');
+  const cmpSpan = isYoy ? F.yoyFrom + ' ~ ' + F.yoyTo : F.prevFrom + ' ~ ' + F.prevTo;
   const total = F.roll.gmv;
 
   let html = '<thead><tr><th>班次</th><th>场次</th><th>成交金额</th><th>GMV占比</th><th>净销售</th><th>退款率</th>'
-    + '<th>总时长(h)</th><th>场均时长</th><th>单小时GMV</th><th>时均UV</th><th>转化率</th><th>加购率</th><th>客单价</th><th>GMV环比</th></tr></thead><tbody>';
+    + '<th>总时长(h)</th><th>场均时长</th><th>单小时GMV</th><th>时均UV</th><th>转化率</th><th>加购率</th><th>客单价</th>'
+    + '<th title="' + cmpName + '期 ' + cmpSpan + '">' + cmpName + '</th></tr></thead><tbody>';
 
   SHIFTS.filter(s => cur.has(s)).forEach(s => {
     const a = calc.rollup(cur.get(s));
-    const p = calc.rollup(mapPrev.get(s) || []);
+    const p = isYoy ? calc.rollup(mapYoy.get(s) || []) : calc.rollup(mapPrev.get(s) || []);
     html += '<tr>'
       + '<td><span class="dot" style="background:' + SC[s] + '"></span>' + s + '</td>'
       + '<td class="num">' + a.n + '</td>'
@@ -445,6 +455,7 @@ function renderTable() {
   });
 
   const t = F.roll;
+  const tm = isYoy ? F.yoyRoll : F.prevRoll;
   html += '</tbody><tfoot><tr>'
     + '<td>合计</td><td class="num">' + t.n + '</td>'
     + '<td class="num">' + fmt.money(t.gmv) + '</td><td class="num">100%</td>'
@@ -453,7 +464,7 @@ function renderTable() {
     + '<td class="num">' + fmt.yuan(t.hvGmv) + '</td><td class="num">' + fmt.int(t.hUv) + '</td>'
     + '<td class="num">' + fmt.pct(t.conv, 2) + '</td><td class="num">' + fmt.pct(t.acRate, 2) + '</td>'
     + '<td class="num">' + fmt.yuan(t.aov) + '</td>'
-    + '<td class="num">' + (F.prevRoll.n ? deltaHtml(t.gmv, F.prevRoll.gmv) : '—') + '</td>'
+    + '<td class="num">' + (tm.n ? deltaHtml(t.gmv, tm.gmv) : '—') + '</td>'
     + '</tr></tfoot>';
 
   document.getElementById('shiftTable').innerHTML = html;

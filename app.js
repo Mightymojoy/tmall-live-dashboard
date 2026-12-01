@@ -1448,6 +1448,24 @@ function cmpHtml(cur, prev, yoy, opt = {}) {
     + `</span>`;
 }
 
+/* 单一对比值 + 口径标签：跟随顶部「对比口径」切换。
+   标签不是装饰——切到同比后若数字毫无提示地换掉，看的人会拿同比当环比读。
+   opt.nPrev / opt.nYoy 用于 tooltip 交代对比期样本量。 */
+function deltaCmp(cur, prev, yoy, opt = {}) {
+  const isYoy = F.cmp === 'yoy';
+  const h = isYoy ? yoy : prev;
+  const lab = isYoy ? '同比' : '环比';
+  const span = isYoy ? `${F.yoyFrom} ~ ${F.yoyTo}` : `${F.prevFrom} ~ ${F.prevTo}`;
+  const n = isYoy ? opt.nYoy : opt.nPrev;
+  const body = ((h === null || h === undefined || !h) && opt.zeroOk !== true)
+    ? '<span class="delta flat">—</span>'
+    : deltaHtml(cur, h, opt);
+  const why = (isYoy && !F.hasYoy)
+    ? `同比期 ${span} 早于数据起点 ${F.min}，同比不成立`
+    : `${lab}期 ${span}${n === undefined ? '' : `，共 ${n} 场`}`;
+  return `<span class="cmp" title="${why}"><i>${lab}</i>${body}</span>`;
+}
+
 function kpiHtml(items) {
   return items.map(i => `
     <div class="kpi${i.key ? ' key' : ''}">

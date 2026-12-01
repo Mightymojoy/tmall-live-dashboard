@@ -448,6 +448,10 @@ a { color: inherit; }
 }
 .cmp.sub { opacity: .72; }
 .cmp .delta { font-size: 9.5px; padding: 0 4px; }
+/* 班次卡片右上角只有一列：口径标签 + 对比值，压成一行不换行 */
+.card-hd .r .cmp { flex: none; }
+.card-hd .r .cmp .delta { font-size: 10.5px; padding: 1px 5px; }
+.card-hd .r .cmp i { font-size: 9.5px; }
 
 /* ================= 图表 ================= */
 .chart { width: 100%; display: block; overflow: visible; }
