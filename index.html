@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>直播经营总览 · ITO 天猫直播</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%2317161a'/><rect x='12' y='12' width='8' height='8' fill='%23c9a962'/></svg>">
-<link rel="stylesheet" href="shared.css?v=86e921bd">
+<link rel="stylesheet" href="shared.css?v=214d77ba">
 </head>
 <body>
 <header id="topbar"></header>
@@ -80,7 +80,7 @@
 </div>
 
 <script src="data.js?v=05d2c34b"></script>
-<script src="app.js?v=7321aec3"></script>
+<script src="app.js?v=eaf39d1c"></script>
 <script src="sync.js?v=1"></script>
 <script>
 (async function () {
@@ -105,10 +105,13 @@ function renderAll() {
 /* ---------------- 01 核心指标 ---------------- */
 function renderKPI() {
   const a = F.roll, b = F.prevRoll, y = F.yoyRoll;
-  const pen = F.shipTotal ? a.gmv / F.shipTotal : null;
+  const pen = (a.n && F.shipTotal) ? a.gmv / F.shipTotal : null;
 
   document.getElementById('kpiRange').textContent = F.from + ' ~ ' + F.to;
-  document.getElementById('kpiCmp').innerHTML = F.cmp === 'yoy'
+  /* 0 场时指标全是 0，容易被读成「业绩归零」；直接标明不可用 */
+  document.getElementById('kpiCmp').innerHTML = a.n === 0
+    ? '<span style="color:#b3352c">当前筛选 0 场，下列指标不可用</span>'
+    : F.cmp === 'yoy'
     ? (F.hasYoy
       ? '同比 <b>' + F.yoyFrom + ' ~ ' + F.yoyTo + '</b>（' + y.n + ' 场）'
       : '<span style="color:#b3aea3">去年同期无数据，同比不可用</span>')
@@ -198,9 +201,11 @@ function renderPen() {
     .map(k => ({ k, v: buckets.get(k).ship ? buckets.get(k).gmv / buckets.get(k).ship : null }));
 
   const avg = rows.length ? rows.reduce((t, r) => t + r.v, 0) / rows.length : null;
-  const totalPen = F.shipTotal ? F.roll.gmv / F.shipTotal : null;
+  const totalPen = (F.roll.n && F.shipTotal) ? F.roll.gmv / F.shipTotal : null;
   document.getElementById('penSub').textContent = grain === 'day' ? '按日' : '按周';
-  document.getElementById('penRight').textContent = '区间合计 ' + fmt.pct(totalPen) + ' · 发货额 ' + fmt.money(F.shipTotal) + ' 元';
+  document.getElementById('penRight').textContent = F.roll.n === 0
+    ? '当前筛选 0 场 · 发货额 ' + fmt.money(F.shipTotal) + ' 元'
+    : '区间合计 ' + fmt.pct(totalPen) + ' · 发货额 ' + fmt.money(F.shipTotal) + ' 元';
 
   lineChart(document.getElementById('penChart'), {
     height: 230,
@@ -268,7 +273,10 @@ function renderDetail() {
     + '<td class="num">' + fmt.money(t.gmv) + '</td>'
     + '<td class="num">' + deltaHtml(t.gmv, F.prevRoll.gmv) + '</td>'
     + '<td class="num">' + (F.hasYoy ? deltaHtml(t.gmv, F.yoyRoll.gmv) : '<span class="delta flat">—</span>') + '</td>'
-    + '<td class="num">' + (tRate === null ? '—'
+    + '<td class="num">' + (t.n === 0
+      ? '<span style="color:#b3aea3" title="当前筛选下 0 场，实际为 0 而目标 ' + fmt.yuan(tSum)
+        + ' 仍在，算出来的 0.0% 只反映筛空，不代表达成情况">—</span>'
+      : tRate === null ? '—'
       : '<span title="目标期内实际 ' + fmt.yuan(tAct) + ' / 目标 ' + fmt.yuan(tSum) + '">'
       + goalPill(tRate) + '</span><span style="font-size:9.5px;color:#a8a29a;margin-left:4px">'
       + fmt.money(tSum) + '</span>') + '</td>'
@@ -288,6 +296,26 @@ function renderDetail() {
 function renderInsight() {
   const a = F.roll, b = F.prevRoll;
   const li = [];
+
+  /* 0 场不是「业绩为 0」，是「没有可统计的对象」。
+     这时继续输出 0 元、0.0%、下降 100% 只会误导，直接说清为什么空。 */
+  if (!a.n) {
+    const st = F.stale || [];
+    if (st.length) {
+      const what = st.map(x => STALE_LAB[x.k] + '「' + x.v + '」').join('、');
+      li.push('当前区间 <b>' + F.effDays + ' 天</b>共 <b>' + F.sessionsBase.length + ' 场</b>，被筛选条件 '
+        + what + ' 全部排除（该值在本区间 0 场）。点上方提示条的「取消此项」，或直接跳到它真实存在的日期。');
+    } else if (F.sessionsBase.length) {
+      li.push('当前区间共 <b>' + F.sessionsBase.length + ' 场</b>，被维度筛选全部排除，请放宽筛选条件。');
+    } else {
+      li.push('所选区间 <b>' + F.effDays + ' 天</b>内没有任何场次'
+        + (F.exDays ? '（已剔除 ' + F.exDays + ' 天）' : '') + '，请放宽日期范围。');
+    }
+    document.getElementById('insight').innerHTML =
+      '<h3>自动结论</h3><ol>' + li.map(x => '<li>' + x + '</li>').join('') + '</ol>'
+      + '<div class="src">无场次时不给环比、渗透率、班次结构等结论：分母为 0 时算出来的百分比没有意义。</div>';
+    return;
+  }
 
   if (b.n) {
     const ch = (a.gmv - b.gmv) / b.gmv;

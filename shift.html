@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>班次分析 · ITO 天猫直播</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%2317161a'/><rect x='12' y='12' width='8' height='8' fill='%23c9a962'/></svg>">
-<link rel="stylesheet" href="shared.css?v=86e921bd">
+<link rel="stylesheet" href="shared.css?v=214d77ba">
 <style>
 .sc { padding: 16px 16px 14px; }
 .sc .card-hd { margin-bottom: 6px; }
@@ -113,7 +113,7 @@
 </div>
 
 <script src="data.js?v=05d2c34b"></script>
-<script src="app.js?v=7321aec3"></script>
+<script src="app.js?v=eaf39d1c"></script>
 <script src="sync.js?v=1"></script>
 <script>
 (async function () {
@@ -340,8 +340,10 @@ function renderGoal() {
 
   document.getElementById('goalRight').innerHTML =
     '<b>' + days.length + '</b> 天有目标　·　目标 <b>' + fmt.money(totalT) + '元</b> / 实际 <b>'
-    + fmt.money(totalA) + '元</b>　·　达成 <b style="color:' + goalColor(totalR) + '">'
-    + (totalR === null ? '—' : fmt.pct(totalR, 1)) + '</b>';
+    + fmt.money(totalA) + '元</b>　·　' + (F.roll.n === 0
+      ? '<b style="color:#b3aea3" title="当前筛选 0 场，实际为 0 而目标仍在，达成率只反映筛空">达成 —（0 场）</b>'
+      : '达成 <b style="color:' + goalColor(totalR) + '">'
+        + (totalR === null ? '—' : fmt.pct(totalR, 1)) + '</b>');
   document.getElementById('goalChartRight').textContent = '右端＝区间累计';
 
   lineChart(host, {
@@ -467,7 +469,12 @@ function renderInsight() {
 
   /* 目标达成先讲，这是老板最先问的数 */
   const T = tgt.sum(F.from, F.to);
-  if (T.sum > 0) {
+  /* 0 场时目标额（按自然日）仍在、实际必然为 0，算出来的「达成 0.0%」
+     只反映筛空，不代表业绩，必须说清而不是直接给数 */
+  if (T.sum > 0 && !F.roll.n) {
+    li.push('当前筛选 <b>0 场</b>，目标期内目标 <b>' + fmt.money(T.sum) + '元</b> 仍在（目标按自然日计），'
+      + '实际为 0 的原因是筛选无匹配场次，达成率不成立，故不给数。');
+  } else if (T.sum > 0) {
     const A = goalActual();
     const rt = tgt.rate(A, T.sum);
     const rr = SHIFTS.map(s => ({ s, r: tgt.rate(goalActual(s), tgt.sum(F.from, F.to, s).sum) }))

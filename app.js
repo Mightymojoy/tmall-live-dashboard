@@ -262,6 +262,8 @@ const F = {
   /* 五个维度的筛选状态：null = 不限，Set = 选中集合 */
   dims: { sh: null, an: null, rt: null, rn: null, mg: null },
   dimActive: false,
+  /* 已选中但当前区间一场都没有的维度值，见 staleDims() */
+  stale: [],
   /* 粒度：auto 由区间长度推导，其余为手工锁定 */
   grainPref: 'auto',
   /* 对比口径：prev = 上一等长区间（环比），yoy = 去年同期（同比） */
@@ -440,6 +442,37 @@ function dimVal(s, k) {
   return s[k] || '';
 }
 
+/* 当前区间内「已选中、却一场都没有」的维度值。
+   成因：先在宽区间选了某个活动/主播，再把日期收窄到它不存在的月份。
+   这时候选列表按新区间重算，该值从面板里消失——按钮还亮着、chip 找不到、
+   页面全空，用户无从自查。这种「隐形筛选」必须显式拎出来说明。 */
+function staleDims() {
+  const out = [];
+  for (const k of ['sh', 'an', 'rt', 'rn', 'mg']) {
+    const cur = F.dims[k];
+    if (!cur || !cur.size) continue;
+    const live = new Set(dimOptions(k).map(x => x[0]));
+    for (const v of cur) {
+      if (live.has(v)) continue;
+      /* 该值在全量里的日期跨度：给「跳过去看」一个明确落点 */
+      const hit = D.sessions.filter(s => dimVal(s, k) === v);
+      if (!hit.length) continue;
+      const ds = hit.map(s => s.d).sort();
+      out.push({ k, v, n: hit.length, from: ds[0], to: ds[ds.length - 1] });
+    }
+  }
+  return out;
+}
+
+/* 取消某个维度值（与 dimToggle 的区别：这是定向删除，不翻转） */
+function dropDim(k, v) {
+  const cur = F.dims[k];
+  if (!cur) return;
+  const next = new Set([...cur].filter(x => x !== v));
+  F.dims[k] = next.size ? next : null;
+  setRange(F.from, F.to, F.preset);
+}
+
 /* 五个维度必须同时满足；null 表示该维度不限 */
 function passDim(s) {
   const d = F.dims;
@@ -605,6 +638,7 @@ function setRange(from, to, preset) {
   pruneRn();
   F.sessions = F.sessionsBase.filter(passDim);
   F.dimActive = F.sessions.length !== F.sessionsBase.length;
+  F.stale = staleDims();
   F.shop = D.shopAll.filter(x => x.d >= from && x.d <= to && !ex.has(x.d));
   F.goods = aggGoods(from, to, ex);
   F.prevSessions = D.sessions
@@ -670,6 +704,7 @@ function syncBar() {
   if (a && document.activeElement !== a) a.value = F.from;
   if (b && document.activeElement !== b) b.value = F.to;
   renderExChips();
+  renderStale();
 
   document.querySelectorAll('.chip[data-p]').forEach(c => {
     c.classList.toggle('on', c.dataset.p === F.preset);
@@ -833,6 +868,34 @@ function openPicker(pickId) {
 }
 
 /* 一组维度 chips：候选值按场次数量排序，选中态高亮，点击切换 */
+/* 失效筛选横幅：筛选值在当前区间无场次时置顶常驻，直到用户处理。
+   不自动清掉用户的选择，也不允许它悄悄生效——只把事实和两个出口摆明。 */
+const STALE_LAB = { sh: '班次', an: '主播', rt: '活动类型', rn: '店铺活动', mg: '直播间机制' };
+function renderStale() {
+  const host = document.getElementById('fbStale');
+  if (!host) return;
+  const st = F.stale || [];
+  if (!st.length) {
+    if (!host.hidden) { host.hidden = true; host.innerHTML = ''; }
+    return;
+  }
+  const span = x => x.from === x.to ? x.from : `${x.from} ~ ${x.to}`;
+  host.innerHTML = '<div class="fb-stale-in">'
+    + '<span class="st-lead">以下筛选在当前区间内 <b>0 场</b>，页面因此为空：</span>'
+    + st.map(x => '<span class="st-item">'
+      + `<span class="st-tag">${STALE_LAB[x.k]}</span>`
+      + `<b>${escTxt(x.v)}</b>`
+      + `<span class="st-note">全期 ${x.n} 场，日期落在 ${span(x)}</span>`
+      + `<button type="button" class="st-btn" data-st-k="${x.k}" data-st-v="${escAttr(x.v)}" data-st-act="jump">跳到 ${span(x)}</button>`
+      + `<button type="button" class="st-btn" data-st-k="${x.k}" data-st-v="${escAttr(x.v)}" data-st-act="drop">取消此项</button>`
+      + '</span>').join('')
+    + (st.length > 1
+      ? '<button type="button" class="st-btn primary" data-st-act="dropAll">全部取消</button>'
+      : '')
+    + '</div>';
+  host.hidden = false;
+}
+
 function renderDimGroup(k, hostId, unit) {
   const host = document.getElementById(hostId);
   if (!host) return;
@@ -849,6 +912,15 @@ function renderDimGroup(k, hostId, unit) {
     : (k === 'rn') ? '全部活动' : '全部';
 
   let html = `<button type="button" class="chip dchip${cur ? '' : ' on'}" data-dim="${k}" data-v="">${allLab}</button>`;
+  /* 已选、但本区间一场都没有的值不在候选里，补一个置灰 chip 补位：
+     否则按钮亮着、面板里全都没亮，用户看不出是自己筛空的。点它即取消。 */
+  const staleVals = cur ? [...cur].filter(v => !opts.some(o => o[0] === v)) : [];
+  html += staleVals.map(v => {
+    const hit = (F.stale || []).find(x => x.k === k && x.v === v);
+    return `<button type="button" class="chip dchip stale" data-dim="${k}" data-v="${escAttr(v)}"
+        title="${escAttr(v)} · 当前区间 0 场${hit ? `（全期 ${hit.n} 场，只在 ${hit.from === hit.to ? hit.from : hit.from + ' ~ ' + hit.to}）` : ''}，点一下取消">`
+      + `${escTxt(label(v))}<i>0</i></button>`;
+  }).join('');
   html += shown.map(([v, n]) => `<button type="button" class="chip dchip${cur && cur.has(v) ? ' on' : ''}"
         data-dim="${k}" data-v="${escAttr(v)}" title="${escAttr(v)} · ${n} 场">${escTxt(label(v))}<i>${n}</i></button>`).join('');
   if (foldable) {
@@ -1093,7 +1165,8 @@ function mountShell() {
         <span class="fbar-meta" id="fbarMeta"></span>
         <button type="button" class="btn-reset" id="fbReset">重置</button>
       </div>
-    </div>`;
+    </div>
+    <div class="fb-stale" id="fbStale" hidden></div>`;
 
     fb.querySelectorAll('.chip[data-p]').forEach(c => {
       c.onclick = () => { const [a, b] = presetRange(c.dataset.p); setRange(a, b, c.dataset.p); if (window.closeDD) window.closeDD(); };
@@ -1146,6 +1219,25 @@ function mountShell() {
 
     const rs = document.getElementById('fbReset');
     if (rs) rs.onclick = () => { F.grainPref = 'auto'; F.cmp = 'prev'; resetDims(); };
+
+    /* 失效筛选横幅：两个出口——跳到该值真实存在的区间，或取消这项筛选 */
+    const staleHost = document.getElementById('fbStale');
+    if (staleHost) staleHost.onclick = e => {
+      const b = e.target.closest('[data-st-act]');
+      if (!b) return;
+      const act = b.dataset.stAct;
+      if (act === 'dropAll') {
+        F.dims = { sh: null, an: null, rt: null, rn: null, mg: null };
+        setRange(F.from, F.to, F.preset);
+        return;
+      }
+      const k = b.dataset.stK, v = b.dataset.stV;
+      if (act === 'drop') { dropDim(k, v); return; }
+      if (act === 'jump') {
+        const hit = (F.stale || []).find(x => x.k === k && x.v === v);
+        if (hit) setRange(hit.from, hit.to, 'custom');
+      }
+    };
 
     /* ---- 精确区间：文本框可键入，中途不提交；回车/失焦才解析 ---- */
     [['dFrom', 'from'], ['dTo', 'to']].forEach(([id, which]) => {
