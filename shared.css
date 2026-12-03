@@ -115,6 +115,13 @@ a { color: inherit; }
 .sp-row b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .sp-hr { height: 1px; background: var(--line); margin: 7px 0 6px; }
 .sp-tip { font-size: 10.5px; color: var(--ink-4); line-height: 1.6; }
+/* 自动同步跑完但源表前一日没填：中性提示，不报警——停播日本来就没有数据 */
+.sp-lag {
+  margin-top: 7px; padding: 6px 8px; border-radius: 3px;
+  background: #fdf7ea; color: #8a6220;
+  font-size: 10.5px; line-height: 1.55;
+}
+.sp-lag b { font-weight: 600; }
 
 /* ================= 五维度总控筛选条（下拉式） ================= */
 .fbar {

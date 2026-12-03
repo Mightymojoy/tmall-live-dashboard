@@ -12,6 +12,14 @@ name: sync-feishu
 #   2. 飞书文档里要有「天猫排班」sheet（日期 | 早 | 中 | 晚），否则脚本会明确报错退出
 
 on:
+  # 每天 12:30（北京时间）自动同步前一日数据。
+  # cron 只能写 UTC：北京时间 = UTC+8，中国无夏令时，12:30 CST 固定等于 04:30 UTC。
+  # 不用整点：GitHub 在整点前后排队最挤，定时任务可能被延迟甚至丢弃；04:30 相对松动。
+  # 注意：定时任务只认默认分支上的 workflow——本文件必须在 main 上才会生效。
+  # 附：公开仓库连续 60 天无任何提交时 GitHub 会自动停用 schedule。本工作流每次运行都会
+  #     重写 sync_meta.json 的 syncedAt，因此每天必有一次提交，不会被静默停掉。
+  schedule:
+    - cron: '30 4 * * *'
   workflow_dispatch:
   # 改同步脚本或口径时自跑一次，改完立刻看到真实结果，省掉「改完还要人点一下」的往返
   push:
@@ -56,7 +64,16 @@ jobs:
           FEISHU_WIKI_TOKEN: ${{ secrets.FEISHU_WIKI_TOKEN }}
           SYNC_ACTOR: GitHub Actions
           PYTHONIOENCODING: utf-8
-        run: python tools/feishu_sync_tmall.py --sync
+        # 无人值守的定时任务没人盯着重跑，失败要自己扛一次：飞书 429 已在脚本内退避，
+        # 这里兜的是行级网络抖动 / 单次 5xx。三次都失败才判失败，页面会显示原因。
+        run: |
+          ok=0
+          for i in 1 2 3; do
+            if python tools/feishu_sync_tmall.py --sync; then ok=1; break; fi
+            echo "::warning::第 $i 次同步失败，60 秒后重试"
+            sleep 60
+          done
+          if [ "$ok" != "1" ]; then echo "::error::连续 3 次同步失败"; exit 1; fi
 
       - name: 提交并推送
         # 必须 always()：失败时 sync_meta.json 里的原因也要推上去，

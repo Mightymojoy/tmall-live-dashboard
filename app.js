@@ -991,6 +991,14 @@ const NAV = [
   ['quality.html', '退款与流量'],
 ];
 
+/* 北京时间的「昨天」：自动同步每天 12:30 跑，源表前一日还没填时页面要说清楚，
+   否则只会看到「数据更新：刚刚」而截止日停在更早，误以为同步坏了。 */
+function prevDayStr() {
+  const d = new Date(Date.now() - 86400e3);
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 /* 数据更新角标：颜色=新鲜度，点击=绕过缓存强制重载 */
 function stampHtml() {
   const m = D.meta;
@@ -1015,6 +1023,9 @@ function stampHtml() {
         <div class="sp-row"><span>数据截止</span><b>${m.dateTo || '—'}</b></div>
         <div class="sp-row"><span>覆盖场次</span><b>${fmt.int(m.sessions)} 场</b></div>
         <div class="sp-row"><span>源表</span><b>${m.src || '—'}</b></div>
+        <div class="sp-row"><span>自动更新</span><b>每天 12:30</b></div>
+        ${m.dateTo && m.dateTo < prevDayStr()
+          ? `<div class="sp-lag">源表最新只到 <b>${m.dateTo}</b>，${prevDayStr()} 的数据还没进表</div>` : ''}
         <div class="sp-hr"></div>
         <div class="sp-tip">点击强制重新加载，可确认线上是否为最新版本（绕过浏览器与 CDN 缓存）</div>
       </span>

@@ -488,6 +488,11 @@ def main():
         "note": "页面运行时读取本文件，用来显示数据截止时间与同步状态。",
     }
     warn = []
+    # 定时任务每天 12:30 跑，遇到源表前一日还没填时，这条要留痕：
+    # 页面角标是「刚刚更新」但截止日停在更早，事后排查得能看出是源表没数，不是同步坏了
+    _yday = (now_cn() - datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+    if meta["dataCutoff"] and meta["dataCutoff"] < _yday:
+        warn.append("源表最新数据只到 %s，%s 尚未进表" % (meta["dataCutoff"], _yday))
     if sched_rows is None:
         warn.append("本次排班取自本地文件，飞书里还没有「天猫排班」sheet")
     if sstat["no_time"]:
