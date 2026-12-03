@@ -105,9 +105,12 @@ const calc = {
     const ep = calc.sum(arr, 'ep');
     const cp = calc.sum(arr, 'cp');
     const gcp = calc.sum(arr, 'gcp');
+    /* fx = 源表出镜人与班次冲突、已按班次归位的场次数（build_data 打的标记）。
+       只做展示用，不参与任何比率计算。 */
+    const fx = arr.reduce((a, x) => a + (x.fx || 0), 0);
     const net = gmv - rf;
     return {
-      n: arr.length, gmv, rf, net, durH, uv, bp, ac, fans, ep, cp, gcp,
+      n: arr.length, gmv, rf, net, durH, uv, bp, ac, fans, ep, cp, gcp, fx,
       hvGmv: calc.rate(gmv, durH),
       hvNet: calc.rate(net, durH),
       hUv: calc.rate(uv, durH),

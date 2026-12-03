@@ -225,6 +225,7 @@ def apply_splits(sessions):
                     n[k] = round(tot * w, 1)
                     acc[k] += n[k]
             n['sp'] = '连播·%d人·%.0f%%' % (len(rule), w * 100)
+            n['fx'] = 0          # 归属已按规则重设，源表冲突标记不再适用
             out.append(n)
     return out
 
@@ -319,6 +320,7 @@ def main():
     sessions = []
     matched = unmatched_in_range = 0
     miss_rhythm = 0
+    anchor_fix_n = 0
     shift_hours = {}
     for r in rows:
         if not r[0]:
@@ -330,6 +332,18 @@ def main():
         # 改用行级归属的原因：排班表一个格子只能填一个人，表达不了同日同班次换人，
         # 也放不下「数字人」和历史离场主播（排班表只有当前在岗的 7 个人）。
         an_row = str(r[27]).strip() if len(r) > 27 and r[27] else ''
+        # 护栏：数字人班次的场次不该记在真人名下。源表 H 列出现过把真人名填进
+        # 数字人垫播场的情况（2026-12-01 赵亚男 / 563 分钟 / 0 成交），后果是该主播
+        # 凭空多一场 0 元、还背上数字人班次的目标（达成 0.0%），并拖累主播页排名。
+        # 处理：按班次归「数字人」，并用 fx 标记带出去让页面明示——
+        # 静默改数比填错更难查，源表该改的还得去改。
+        # 例外：「真人（未记名）」这类占位条目不归位——它本来就没记名字，
+        # 不存在「记错人」，挪走反而抹掉「这场没记名」这个事实。
+        fixed = 0
+        if an_row and shift == '数字人' and an_row != '数字人' and '未记名' not in an_row:
+            an_row = '数字人'
+            fixed = 1
+            anchor_fix_n += 1
         anchor = an_row or sched.get((d, shift))
         if anchor:
             matched += 1
@@ -372,6 +386,7 @@ def main():
             'fans': f(r[14]),
             'flag': flag,
             'sp': '',          # 连播拆分备注，非空表示该条由连播场次拆分而来
+            'fx': fixed,       # 1=源表出镜人与班次冲突，已按班次归「数字人」
         })
 
     sessions.sort(key=lambda x: (x['d'], x['sh']))
@@ -592,6 +607,7 @@ def main():
         'anchorTo': with_anchor[-1]['d'] if with_anchor else '',
         'anchorDays': len({s['d'] for s in with_anchor}),
         'anchorCount': len(anchors),
+        'anchorFix': anchor_fix_n,   # 源表出镜人与班次冲突、已按班次归位的场次数
         'schedFrom': sched_days[0] if sched_days else '',
         'schedTo': sched_days[-1] if sched_days else '',
         'unmatchedInSchedRange': unmatched_in_range,
@@ -644,6 +660,8 @@ def main():
     print('场次总数        :', meta['sessions'], f"({meta['dateFrom']} ~ {meta['dateTo']})")
     print('有主播场次      :', meta['anchorSessions'], f"({meta['anchorFrom']} ~ {meta['anchorTo']}, {meta['anchorDays']}天)")
     print('主播人数        :', meta['anchorCount'], anchors if len(anchors) <= 12 else '')
+    if anchor_fix_n:
+        print('  ! 归属修正    :', anchor_fix_n, '场「班次=数字人 但出镜人≠数字人」已按班次归位，源表 H 列待订正')
     print('排班覆盖        :', f"{meta['schedFrom']} ~ {meta['schedTo']}，区间内未匹配 {meta['unmatchedInSchedRange']}")
     print('店铺日级        :', len(shop_daily), f"({meta['shopFrom']} ~ {meta['shopTo']})")
     print('商品数 / 商品日 :', meta['goodsCount'], '/', len(gd), '天')

@@ -123,6 +123,16 @@ a { color: inherit; }
 }
 .sp-lag b { font-weight: 600; }
 
+/* 源表出镜人与班次冲突、已按班次归位的场次标记（主播页）
+   与 .sp-lag 同色系：说明性、不报警 */
+.ac-fix {
+  font-style: normal; font-size: 10px; line-height: 1; letter-spacing: .02em;
+  padding: 2.5px 5px; border-radius: 3px; margin-left: 4px;
+  background: #fdf7ea; color: #8a6220; cursor: help; white-space: nowrap;
+}
+.wf { color: #8a6220; font-weight: 500; }
+.wf u { text-decoration-color: rgba(138,98,32,.45); text-underline-offset: 2px; }
+
 /* ================= 五维度总控筛选条（下拉式） ================= */
 .fbar {
   position: sticky; top: 58px; z-index: 39;
