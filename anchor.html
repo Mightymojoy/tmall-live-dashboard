@@ -288,7 +288,7 @@
 </div>
 
 <script src="data.js?v=071a059f"></script>
-<script src="app.js?v=a033c85a"></script>
+<script src="app.js?v=d1b0e485"></script>
 <script src="sync.js?v=1"></script>
 <script>
 const AC = ['#c9a962', '#3a5778', '#b3352c', '#2c6b4c', '#6a5b8f', '#8a6d2f', '#4a7c8c', '#a4573b', '#5f7a4a'];
@@ -526,13 +526,15 @@ function renderWarn() {
     el.style.display = 'flex';
     return;
   }
-  const fixN = F.roll.fx || 0;
+  const fix1 = F.roll.fx1 || 0, fix2 = F.roll.fx2 || 0;
   el.innerHTML = '<span>ⓘ</span><span>主播归属取自场次表「主播」列（<b>实际出镜人</b>），排班表仅在场次缺记时兜底。'
     + '本区间 <b>' + total + '</b> 场中 <b>' + withA + '</b> 场有主播（'
     + fmt.pct(withA / (total || 1), 0) + '）。数字人播的场次单列为「数字人」，'
     + '可像真人主播一样看产出与达成。'
-    + (fixN ? '<b class="wf">其中 <u>' + fixN + '</u> 场源表把真人名填进了数字人班次，已按班次归入「数字人」，'
-      + '源表 H 列待订正。</b>' : '')
+    + (fix2 ? '<b class="wf">其中 <u>' + fix2 + '</u> 场两行的「主播」列填反了（数字人班次填了真人名、'
+      + '真人班次填了「数字人」），已按行互换回来，业绩归回对的班次；</b>' : '')
+    + (fix1 ? '<b class="wf">另有 <u>' + fix1 + '</u> 场真人名被填进数字人班次，已按班次归入「数字人」；</b>' : '')
+    + ((fix1 || fix2) ? '<b class="wf">源表 H 列待订正。</b>' : '')
     + (anyFilter ? '<b>当前已筛选，展示 ' + shown + ' 场。</b>' : '区间外的场次在主播维度上是空白，不是业绩为 0。')
     + '</span>';
 }
@@ -615,6 +617,16 @@ function renderGoalBar() {
     + '<span class="gb-note">目标按「日 × 班次」整笔归给该场主播</span>';
 }
 
+/* 「修正 N」标的说明：两类修正措辞不同，混在一句话里会说不清 */
+function fixTitle(r) {
+  const p = [];
+  if (r.fx2) p.push('源表这 ' + r.fx2 + ' 场的「主播」列与同日另一行填反了'
+    + '（数字人班次填了真人名、真人班次填了「数字人」），已按行互换回来，业绩归回对的班次');
+  if (r.fx1) p.push('源表这 ' + r.fx1 + ' 场的「主播」列填了真人名但班次是数字人，'
+    + '已按班次归入「数字人」，不记在该真人业绩里');
+  return p.join('；') + '。源表 H 列待订正。';
+}
+
 function renderCards() {
   const rows = byAnchor();
   const host = document.getElementById('cards');
@@ -624,8 +636,7 @@ function renderCards() {
       + '<div class="ac-head"><b>' + r.an + '</b>'
       + '<span class="tag gold">' + r.mainShift + '</span>'
       + '<em>' + r.n + ' 场</em>'
-      + (r.fx ? '<i class="ac-fix" title="源表这 ' + r.fx + ' 场「主播」列填了真人名，但班次是数字人；'
-        + '已按班次归入「数字人」，不记在该真人的业绩里。源表 H 列待订正。">修正 ' + r.fx + '</i>' : '')
+      + (r.fx ? '<i class="ac-fix" title="' + fixTitle(r) + '">修正 ' + r.fx + '</i>' : '')
       + '</div>'
       + '<div class="ac-val">' + fmt.yuan(r.hvGmv) + '<small>/h</small></div>'
       + '<div class="ac-sub">成交 ' + fmt.money(r.gmv) + '元 · 场均 ' + fmt.money(r.perSess) + '元</div>'

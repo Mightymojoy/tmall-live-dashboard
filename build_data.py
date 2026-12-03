@@ -291,6 +291,67 @@ def stamp_data_version(js_path):
     return ver
 
 
+# 「真人（未记名）」这类占位名不参与归属修正：它本来就没记名字，不是记错人
+PLACEHOLDER_ANCHORS = ('未记名',)
+
+
+def fix_anchors(sessions):
+    """源表 H 列（实际出镜人）与班次冲突时的归属兜底。
+
+    两类冲突，性质不同，处理方式也不同：
+
+    1) 两行填反（同日成对出现）——交换回来
+       数字人班次的出镜人是真人，同时当天某个真人班次的出镜人是「数字人」，
+       且时长特征互换（数字人场 >500 分钟、真人场 200~350 分钟）。这是下拉选错行，
+       两行的值正好互为对方。典型：2026-12-01 数字人班次 563 分钟填「赵亚男」、
+       晚班 276 分钟填「数字人」——交换后晚班 13,900 元才回到赵亚男名下。
+       时长条件是关键：赵亚男晚班 367 场最长 335 分钟，不可能连播 9.4 小时；
+       数字人班次中位 628 分钟，276 分钟对它极罕见。
+
+    2) 单行填错（无配对）——按班次归位
+       数字人班次的出镜人是真人，但当天没有反向记录。按班次归「数字人」。
+
+    只改归属，不动时长/GMV，并用 fx 标记带出去让页面明示：静默改数比填错更难查。
+
+    刻意不动的情况：
+    - 占位名「真人（未记名）」（挪走反而抹掉「这场没记名」这个事实）
+    - 真人班次 + 出镜人「数字人」但没有配对的（全量 72 场，是真数字人顶真人班）
+    - 同一天出现多行候选（无法判断哪行对哪行，宁可不改，只留待订正）
+
+    返回 (单行修正场次, 两行互换组数, 互换明细)。
+    """
+    days = {}
+    for x in sessions:
+        days.setdefault(x['d'], []).append(x)
+
+    fixed = swapped = 0
+    detail = []
+    for d in sorted(days):
+        rows = days[d]
+        P = [x for x in rows
+             if x['sh'] == '数字人'
+             and x['an'] and x['an'] != '数字人'
+             and not any(k in x['an'] for k in PLACEHOLDER_ANCHORS)
+             and (x['dur'] or 0) > 500]
+        Q = [x for x in rows
+             if x['sh'] in ('早', '中', '晚')
+             and x['an'] == '数字人'
+             and 200 <= (x['dur'] or 0) <= 350]
+        if len(P) == 1 and len(Q) == 1:
+            p, q = P[0], Q[0]
+            name = p['an']
+            p['an'], q['an'] = '数字人', name
+            p['fx'] = q['fx'] = 2
+            swapped += 1
+            detail.append((d, name, q['gmv'], q['sh'], p['dur']))
+            P = []
+        for x in P:
+            x['an'] = '数字人'
+            x['fx'] = 1
+            fixed += 1
+    return fixed, swapped, detail
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--src', default=DEF_SRC)
@@ -320,7 +381,6 @@ def main():
     sessions = []
     matched = unmatched_in_range = 0
     miss_rhythm = 0
-    anchor_fix_n = 0
     shift_hours = {}
     for r in rows:
         if not r[0]:
@@ -332,18 +392,6 @@ def main():
         # 改用行级归属的原因：排班表一个格子只能填一个人，表达不了同日同班次换人，
         # 也放不下「数字人」和历史离场主播（排班表只有当前在岗的 7 个人）。
         an_row = str(r[27]).strip() if len(r) > 27 and r[27] else ''
-        # 护栏：数字人班次的场次不该记在真人名下。源表 H 列出现过把真人名填进
-        # 数字人垫播场的情况（2026-12-01 赵亚男 / 563 分钟 / 0 成交），后果是该主播
-        # 凭空多一场 0 元、还背上数字人班次的目标（达成 0.0%），并拖累主播页排名。
-        # 处理：按班次归「数字人」，并用 fx 标记带出去让页面明示——
-        # 静默改数比填错更难查，源表该改的还得去改。
-        # 例外：「真人（未记名）」这类占位条目不归位——它本来就没记名字，
-        # 不存在「记错人」，挪走反而抹掉「这场没记名」这个事实。
-        fixed = 0
-        if an_row and shift == '数字人' and an_row != '数字人' and '未记名' not in an_row:
-            an_row = '数字人'
-            fixed = 1
-            anchor_fix_n += 1
         anchor = an_row or sched.get((d, shift))
         if anchor:
             matched += 1
@@ -386,8 +434,16 @@ def main():
             'fans': f(r[14]),
             'flag': flag,
             'sp': '',          # 连播拆分备注，非空表示该条由连播场次拆分而来
-            'fx': fixed,       # 1=源表出镜人与班次冲突，已按班次归「数字人」
+            'fx': 0,           # 归属标记，由 fix_anchors() 统一打：1=单行按班次归位，2=两行填反已互换
         })
+
+    # ---------- 主播归属兜底：源表 H 列与班次冲突 ----------
+    # 必须放在场次全部读完、连播拆分之前：判断依据是「同日多行互为对方」，
+    # 拆分后时长会被权重改写，配对条件就不成立了。
+    anchor_fix_n, anchor_swap_n, swap_detail = fix_anchors(sessions)
+    for _d, _name, _gmv, _qsh, _pdur in swap_detail:
+        print('  ! 归属互换    : %s 数字人班次(%.0f 分钟)填了「%s」、%s班填了「数字人」，已按行互换（%s 归回 %.2f 元），源表 H 列待订正'
+              % (_d, _pdur, _name, _qsh, _qsh, _gmv))
 
     sessions.sort(key=lambda x: (x['d'], x['sh']))
     raw_count = len(sessions)
@@ -607,7 +663,8 @@ def main():
         'anchorTo': with_anchor[-1]['d'] if with_anchor else '',
         'anchorDays': len({s['d'] for s in with_anchor}),
         'anchorCount': len(anchors),
-        'anchorFix': anchor_fix_n,   # 源表出镜人与班次冲突、已按班次归位的场次数
+        'anchorFix': anchor_fix_n,   # 单行填错、已按班次归「数字人」的场次数
+        'anchorSwap': anchor_swap_n,  # 两行主播填反、已按行互换的组数（每组 2 场）
         'schedFrom': sched_days[0] if sched_days else '',
         'schedTo': sched_days[-1] if sched_days else '',
         'unmatchedInSchedRange': unmatched_in_range,
@@ -661,7 +718,9 @@ def main():
     print('有主播场次      :', meta['anchorSessions'], f"({meta['anchorFrom']} ~ {meta['anchorTo']}, {meta['anchorDays']}天)")
     print('主播人数        :', meta['anchorCount'], anchors if len(anchors) <= 12 else '')
     if anchor_fix_n:
-        print('  ! 归属修正    :', anchor_fix_n, '场「班次=数字人 但出镜人≠数字人」已按班次归位，源表 H 列待订正')
+        print('  ! 归属修正    :', anchor_fix_n, '场「班次=数字人 但出镜人≠数字人」（无配对）已按班次归位，源表 H 列待订正')
+    if anchor_swap_n:
+        print('  ! 归属互换    :', anchor_swap_n, '组「同日出镜人与班次填反」已按行互换回来，源表 H 列待订正')
     print('排班覆盖        :', f"{meta['schedFrom']} ~ {meta['schedTo']}，区间内未匹配 {meta['unmatchedInSchedRange']}")
     print('店铺日级        :', len(shop_daily), f"({meta['shopFrom']} ~ {meta['shopTo']})")
     print('商品数 / 商品日 :', meta['goodsCount'], '/', len(gd), '天')
