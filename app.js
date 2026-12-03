@@ -276,6 +276,10 @@ const F = {
      口径＝本期剔除后，环比/同比在「对应位置」（区间内第 n 天）同步剔除同一天，
      两边日历跨度与结构一致，不会因为少一天而让环比虚低。 */
   ex: [], exDays: 0, effDays: 0, exPrev: [], exYoy: [],
+  /* 打开时继承到的写死日期旧区间（书签 / 旧分享链接），用于提示「你在看旧区间」 */
+  lagFrom: null,
+  /* 首次应用完成标记：initFilter 之后任何改区间都算用户主动行为 */
+  booted: false,
 };
 
 /* 五维度定义：与需求「总控 5 个板块」一一对应 */
@@ -601,6 +605,9 @@ function applyEx(list) {
 }
 
 function setRange(from, to, preset) {
+  /* 首次应用（initFilter 调用）保留 lagFrom；之后任何一次改区间都是用户主动行为，
+     「链接带旧区间」这句提示就不再成立，必须收起，否则改回同一段又会冒出来 */
+  if (F.booted) F.lagFrom = null;
   const { min, max } = F;
   if (!from || from < min) from = min;
   if (!to || to > max) to = max;
@@ -673,10 +680,16 @@ function setRange(from, to, preset) {
   fireFilter();
 }
 
-/* URL 状态：日期 + 粒度 + 对比 + 五维度，便于分享与刷新还原 */
+/* URL 状态：日期 + 粒度 + 对比 + 五维度，便于分享与刷新还原。
+   预设型区间只写「键名」（p=30），打开时按数据最新一天重算——
+   否则书签会把「某天看到的近 30 天」钉成具体日期，数据每天往前滚，
+   书签却永远停在保存时的区间，表现为「数据更新了但看板还是两个月前」。
+   剔除日期（x=）是绝对日期，必须连区间一起写死，否则剔除位置会漂。 */
 function stateQuery() {
   const p = new URLSearchParams();
-  p.set('f', F.from); p.set('t', F.to);
+  const sticky = F.ex.length > 0;
+  if (F.preset !== 'custom' && !sticky) p.set('p', F.preset);
+  else { p.set('f', F.from); p.set('t', F.to); }
   if (F.grainPref !== 'auto') p.set('g', F.grainPref);
   if (F.cmp !== 'prev') p.set('c', F.cmp);
   if (F.ex.length) p.set('x', F.ex.join(','));
@@ -705,6 +718,7 @@ function syncBar() {
   if (b && document.activeElement !== b) b.value = F.to;
   renderExChips();
   renderStale();
+  renderLag();
 
   document.querySelectorAll('.chip[data-p]').forEach(c => {
     c.classList.toggle('on', c.dataset.p === F.preset);
@@ -894,6 +908,29 @@ function renderStale() {
       : '')
     + '</div>';
   host.hidden = false;
+}
+
+/* 打开的是写死日期的旧区间（书签 / 旧分享链接）：数据已经往前滚、视图还停在保存那天。
+   不擅自改口径（分享出去看到的数不能因为「今天打开」就变），只摆明事实并给一键跳转。 */
+function renderLag() {
+  const host = document.getElementById('fbLag');
+  if (!host) return;
+  const lg = F.lagFrom;
+  const show = lg && F.from === lg.from && F.to === lg.to && F.to < F.max;
+  if (!show) {
+    if (!host.hidden) { host.hidden = true; host.innerHTML = ''; }
+    return;
+  }
+  const gap = dU.diff(F.to, F.max) - 1;
+  host.innerHTML = '<div class="fb-lag-in">'
+    + `<span class="lg-lead">当前显示 <b>${F.from} ~ ${F.to}</b>，数据已更新到 <b>${F.max}</b>`
+    + `（这之后已有 ${gap} 天数据）</span>`
+    + '<span class="lg-note">分享链接会保留指定区间，不自动改</span>'
+    + '<button type="button" class="st-btn primary" id="lagJump">跳到最新 30 天</button>'
+    + '</div>';
+  host.hidden = false;
+  const b = document.getElementById('lagJump');
+  if (b) b.onclick = () => { const [a, c] = presetRange('30'); setRange(a, c, '30'); };
 }
 
 function renderDimGroup(k, hostId, unit) {
@@ -1166,7 +1203,8 @@ function mountShell() {
         <button type="button" class="btn-reset" id="fbReset">重置</button>
       </div>
     </div>
-    <div class="fb-stale" id="fbStale" hidden></div>`;
+    <div class="fb-stale" id="fbStale" hidden></div>
+    <div class="fb-lag" id="fbLag" hidden></div>`;
 
     fb.querySelectorAll('.chip[data-p]').forEach(c => {
       c.onclick = () => { const [a, b] = presetRange(c.dataset.p); setRange(a, b, c.dataset.p); if (window.closeDD) window.closeDD(); };
@@ -1321,10 +1359,21 @@ function showExMsg(t) {
 function initFilter(def = '30') {
   const u = new URLSearchParams(location.search);
   let from = u.get('f'), to = u.get('t'), preset = null;
-  if (!from || !to) {
+  /* p=键名 优先：预设区间按「当前数据最新一天」重算，书签和分享链接自动跟上数据 */
+  const pk = u.get('p');
+  if (pk && PRESETS.some(x => x.k === pk)) {
+    preset = pk;
+    const r = presetRange(pk);
+    from = r[0]; to = r[1];
+  } else if (!from || !to) {
     preset = def;
     const r = presetRange(def);
     from = r[0]; to = r[1];
+  }
+  /* 打开时继承的是写死日期的旧区间（书签 / 旧分享链接），且落后于最新数据。
+     记下来给出提示，但不擅自改——分享出去的口径不能因为「今天打开」就变。 */
+  if (!preset && from && to && to < F.max) {
+    F.lagFrom = { from, to };
   }
   /* URL 还原粒度、对比口径与五维度（分享链接可复现同一视图） */
   const g = u.get('g');
@@ -1354,6 +1403,7 @@ function bootShell(defDays, render) {
   mountShell();
   onFilter(render);
   initFilter(defDays);
+  F.booted = true;
 }
 
 /* 当前选择是否命中某个预设（用于 chip 高亮还原） */

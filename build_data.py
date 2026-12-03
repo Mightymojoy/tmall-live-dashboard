@@ -25,6 +25,11 @@ import sys, os, json, datetime, argparse
 from collections import Counter, defaultdict
 import openpyxl
 
+# 时间戳一律按北京时间写。CI（GitHub Actions）的 runner 是 UTC，
+# 用不带时区的 datetime.now() 会在云端产出「比真实时间早 8 小时」的 generated，
+# 页面按浏览器本地时区解析后又凭空多算 8 小时，表现为「刚同步完却显示 8 小时前」。
+CN_TZ = datetime.timezone(datetime.timedelta(hours=8))
+
 try:
     sys.stdout.reconfigure(encoding='utf-8')
 except Exception:
@@ -574,7 +579,7 @@ def main():
     tgt_cover_act = sum(day_gmv[d] for d in tgt_cover)
 
     meta = {
-        'generated': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'generated': datetime.datetime.now(CN_TZ).strftime('%Y-%m-%d %H:%M:%S'),
         'src': args.src_name or os.path.basename(args.src),
         'sch': args.sch_name or os.path.basename(args.sch),
         'sessions': len(sessions),
