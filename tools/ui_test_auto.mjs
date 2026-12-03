@@ -77,16 +77,28 @@ for (const p of PAGES) {
 }
 
 console.log('\n[2] 源表落后于昨天 → 出现中性提示');
+/* 不依赖当天数据是否真的落后（源表追上后这个前提会自然消失），
+   直接改一份 meta 构造场景，再让 stampHtml 重渲染——测的是判断逻辑本身 */
 await open('index.html');
-const d1 = await readPop();
 const yday = await js(`
   const d = new Date(Date.now() - 86400e3), p = n => String(n).padStart(2,'0');
   return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate());
 `);
-const dateTo = await js('return (typeof D !== "undefined" && D.meta && D.meta.dateTo) || null');
-chk(`data.dateTo = ${dateTo} < 昨天 ${yday}`, dateTo && dateTo < yday, '前置条件不成立');
-chk('提示出现且含日期', !!d1.lag && d1.lag.includes(dateTo) && d1.lag.includes(yday), d1.lag || '无提示');
-chk('提示是说明性措辞，不是报警', !!d1.lag && /还没进表/.test(d1.lag) && !/异常|错误|失败/.test(d1.lag), d1.lag || '');
+const realTo = await js('return (typeof D !== "undefined" && D.meta && D.meta.dateTo) || null');
+console.log(`  · 当前数据截止 ${realTo}（昨天 ${yday}）`);
+const lagCase = await js(`
+  const d = new Date(Date.now() - 2*86400e3), p = n => String(n).padStart(2,'0');
+  const old = d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate());
+  D.meta.dateTo = old;
+  document.querySelector('.top-act .stamp').outerHTML = stampHtml();
+  document.getElementById('stamp').onclick = () => {};
+  return old;
+`);
+const d1 = await readPop();
+chk('提示出现且含旧截止日与昨天',
+  !!d1.lag && d1.lag.includes(lagCase) && d1.lag.includes(yday), d1.lag || '无提示');
+chk('提示是说明性措辞，不是报警',
+  !!d1.lag && /还没进表/.test(d1.lag) && !/异常|错误|失败/.test(d1.lag), d1.lag || '');
 chk('弹层高度仍在合理范围（≤ 260px）', d1.h > 0 && d1.h <= 260, `h=${d1.h}`);
 
 console.log('\n[3] 源表不落后时，提示必须消失');
