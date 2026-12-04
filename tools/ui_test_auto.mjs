@@ -90,6 +90,10 @@ const lagCase = await js(`
   const d = new Date(Date.now() - 2*86400e3), p = n => String(n).padStart(2,'0');
   const old = d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate());
   D.meta.dateTo = old;
+  /* 必须让「今天已经更新过」成立：sp-miss（今天没跑成）与 sp-lag（跑了但源表没数）互斥，
+     今天没同步成功时不该断言源表缺数——那时根本没读过源表。 */
+  const t = new Date(), q = n => String(n).padStart(2,'0');
+  D.meta.generated = t.getFullYear() + '-' + q(t.getMonth()+1) + '-' + q(t.getDate()) + ' 12:35:10';
   document.querySelector('.top-act .stamp').outerHTML = stampHtml();
   document.getElementById('stamp').onclick = () => {};
   return old;

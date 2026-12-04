@@ -1008,6 +1008,25 @@ function prevDayStr() {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+/* 今天的自动更新到底跑成了没有。
+   2026-12-04：12:30 那个槽位被 GitHub 丢掉了（event=schedule 历史运行次数为 0），
+   而角标照旧写着「自动更新 每天 12:30」，页面上看不出任何异常——只能靠人自己发现。
+   判据：过了今天 12:45 还拿不到今天生成的数据 ⇒ 今天的自动更新没跑成。
+   为什么留 15 分钟余量：同步本身 1~2 分钟，加 Pages 部署，12:30 触发 12:33 前后才生效。
+   now 参数只为自动化测试注入时间，正常渲染不传。 */
+const SYNC_SLOT_MIN = 12 * 60 + 45;
+function syncMissNote(now) {
+  const g = (D.meta && D.meta.generated) || '';
+  if (!g) return null;
+  const at = now || new Date();
+  const p = n => String(n).padStart(2, '0');
+  const today = `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}`;
+  if (g.slice(0, 10) === today) return null;                          // 今天已更新
+  if (at.getHours() * 60 + at.getMinutes() < SYNC_SLOT_MIN) return null;  // 没到点，未更新是正常的
+  return `今天的自动更新没跑成（最近一次 ${g.slice(5, 16).replace('-', '/')}），点「更新数据」可手动补一次`;
+}
+window.syncMissNote = syncMissNote;   // 测试钩子：可注入 now 验证 12:45 前后的差异
+
 /* 数据更新角标：颜色=新鲜度，点击=绕过缓存强制重载 */
 function stampHtml() {
   const m = D.meta;
@@ -1021,19 +1040,22 @@ function stampHtml() {
     : hrs < 1 ? Math.max(1, Math.round(hrs * 60)) + ' 分钟前'
       : hrs < 48 ? Math.round(hrs) + ' 小时前'
         : Math.round(hrs / 24) + ' 天前';
-  return `<button class="stamp${cls}" id="stamp" type="button"
+  const miss = syncMissNote();
+  return `<button class="stamp${cls}${miss ? ' missed' : ''}" id="stamp" type="button"
       aria-label="数据更新于 ${g}，点击强制重新加载">
       <i class="stamp-dot"></i>
       <span class="stamp-lab">数据更新</span>
       <b>${short}</b>
-      ${age ? `<span class="stamp-age">${age}</span>` : ''}
+      ${miss ? '<span class="stamp-age miss">待更新</span>'
+        : age ? `<span class="stamp-age">${age}</span>` : ''}
       <span class="stamp-pop" role="tooltip">
         <div class="sp-row"><span>数据生成</span><b>${g || '—'}</b></div>
         <div class="sp-row"><span>数据截止</span><b>${m.dateTo || '—'}</b></div>
         <div class="sp-row"><span>覆盖场次</span><b>${fmt.int(m.sessions)} 场</b></div>
         <div class="sp-row"><span>源表</span><b>${m.src || '—'}</b></div>
         <div class="sp-row"><span>自动更新</span><b>每天 12:30</b></div>
-        ${m.dateTo && m.dateTo < prevDayStr()
+        ${miss ? `<div class="sp-miss">${miss}</div>` : ''}
+        ${!miss && m.dateTo && m.dateTo < prevDayStr()
           ? `<div class="sp-lag">源表最新只到 <b>${m.dateTo}</b>，${prevDayStr()} 的数据还没进表</div>` : ''}
         <div class="sp-hr"></div>
         <div class="sp-tip">点击强制重新加载，可确认线上是否为最新版本（绕过浏览器与 CDN 缓存）</div>

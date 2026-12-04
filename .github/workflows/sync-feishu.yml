@@ -18,8 +18,16 @@ on:
   # 注意：定时任务只认默认分支上的 workflow——本文件必须在 main 上才会生效。
   # 附：公开仓库连续 60 天无任何提交时 GitHub 会自动停用 schedule。本工作流每次运行都会
   #     重写 sync_meta.json 的 syncedAt，因此每天必有一次提交，不会被静默停掉。
+  # 两个槽位，不是两个任务：
+  #   04:30 UTC（北京 12:30）主槽，正常在这一次就同步完
+  #   06:30 UTC（北京 14:30）兜底槽，只在「今天还没成功同步」时才真跑
+  # 为什么加兜底：2026-12-04 主槽位完全没有被触发（GitHub 侧丢了这次调度，历史
+  # event=schedule 运行次数为 0），看板整天停在 12-02。单一 cron 丢一次就丢一天，
+  # 而 GitHub 官方明确说明高峰期定时任务可能延迟甚至丢弃——这不是配置错误，重改
+  # cron 表达式也没用，只能靠第二道。判定见 tools/check_sync_needed.py。
   schedule:
     - cron: '30 4 * * *'
+    - cron: '30 6 * * *'
   workflow_dispatch:
   # 改同步脚本或口径时自跑一次，改完立刻看到真实结果，省掉「改完还要人点一下」的往返
   push:
@@ -27,6 +35,7 @@ on:
     paths:
       - 'tools/feishu_sync_tmall.py'
       - 'tools/feishu_probe_tmall.py'
+      - 'tools/check_sync_needed.py'
       - 'build_data.py'
       - '.github/workflows/sync-feishu.yml'
 
@@ -54,10 +63,19 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: 兜底槽：今天已成功同步就跳过
+        # 只在 14:30 那个槽位判断。主槽（12:30）、手动、push 一律照常跑。
+        # 放在 setup-python 之后，是为了不依赖 runner 自带的 python 别名。
+        id: gate
+        if: github.event_name == 'schedule' && github.event.schedule == '30 6 * * *'
+        run: python tools/check_sync_needed.py >> "$GITHUB_OUTPUT"
+
       - name: 安装依赖
+        if: steps.gate.outputs.skip != '1'
         run: pip install --quiet openpyxl
 
       - name: 同步飞书数据
+        if: steps.gate.outputs.skip != '1'
         env:
           FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
           FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
@@ -78,7 +96,7 @@ jobs:
       - name: 提交并推送
         # 必须 always()：失败时 sync_meta.json 里的原因也要推上去，
         # 页面才能直接显示为什么失败，不必让人去 Actions 翻日志。
-        if: always()
+        if: always() && steps.gate.outputs.skip != '1'
         run: |
           git config user.name "ito-sync-bot"
           git config user.email "ito-sync-bot@users.noreply.github.com"

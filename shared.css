@@ -123,6 +123,18 @@ a { color: inherit; }
 }
 .sp-lag b { font-weight: 600; }
 
+/* 今天的自动更新没跑成（12:45 后仍无今日数据）。
+   比 .sp-lag 稍微显眼一档：这条要人动手点「更新数据」，而 .sp-lag 只是等运营填源表。
+   仍用暖色，不用红——不是故障，是错过了调度。 */
+.stamp.missed .stamp-dot { background: #c98a3a; box-shadow: 0 0 0 3px rgba(201,138,58,.18); }
+.stamp-age.miss { color: #8a5a20; font-weight: 600; }
+.sp-miss {
+  margin-top: 7px; padding: 6px 8px; border-radius: 3px;
+  background: #fdf1e4; color: #8a5a20;
+  border-left: 2px solid #d8a24a;
+  font-size: 10.5px; line-height: 1.55;
+}
+
 /* 源表出镜人与班次冲突、已按班次归位的场次标记（主播页）
    与 .sp-lag 同色系：说明性、不报警 */
 .ac-fix {
