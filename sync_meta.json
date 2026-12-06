@@ -1,20 +1,20 @@
 {
   "status": "ok",
   "source": "飞书《天猫直播间数据源表》",
-  "syncedAt": "2026-12-05 21:36",
+  "syncedAt": "2026-12-06 21:48",
   "dataStart": "2025-01-02",
-  "dataCutoff": "2026-12-04",
+  "dataCutoff": "2026-12-05",
   "shopStart": "2025-01-01",
   "shopCutoff": "2026-12-03",
-  "sessions": 2348,
+  "sessions": 2352,
   "orders": 16845,
   "refundGoodsRows": 57906,
   "goodsCount": 123,
-  "shiftFixed": 61,
+  "shiftFixed": 57,
   "schedFrom": "2026-10-01",
   "schedTo": "2026-12-31",
   "updatedBy": "GitHub Actions",
-  "elapsedSec": 81.1,
+  "elapsedSec": 99.5,
   "note": "页面运行时读取本文件，用来显示数据截止时间与同步状态。",
-  "warning": "有 86 行场次缺开播时间已丢弃"
+  "warning": "有 82 行场次缺开播时间已丢弃"
 }
